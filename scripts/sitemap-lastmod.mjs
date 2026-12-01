@@ -1,9 +1,131 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ensureSlash, fileToRoute } from '../src/seo/plan.mjs';
 
 const PAGE_ROOT = 'src/pages';
+
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+function gitErrorText(error) {
+  let message = error instanceof Error ? error.message : String(error);
+  const stderr = error && typeof error === 'object' && 'stderr' in error && error.stderr ? String(error.stderr).trim() : '';
+  if (stderr && !message.includes(stderr)) message = `${message}\n${stderr}`;
+  return message
+    .replace(/https?:\/\/[^/\s@]+@/gi, 'https://')
+    .replace(/x-access-token:[^\s@]+/gi, 'x-access-token:redacted')
+    .slice(0, 500);
+}
+
+/**
+ * @param {readonly string[]} args
+ * @param {string} cwd
+ * @returns {string}
+ */
+function runGit(args, cwd) {
+  return execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    // Keep git's stderr in the thrown error. A failed fetch can echo a
+    // credentialed remote URL, and that must not be copied into the build log.
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: '0',
+      GCM_INTERACTIVE: 'never',
+    },
+  });
+}
+
+/**
+ * @param {string} cwd
+ * @param {(args: readonly string[], cwd: string) => string} run
+ */
+function readShallow(cwd, run) {
+  return run(['rev-parse', '--is-shallow-repository'], cwd).trim() === 'true';
+}
+
+/**
+ * Depth-1 clones have no parent. `git log --name-only` then lists every file
+ * under `src/pages` as added by HEAD, and every sitemap URL inherits that one
+ * committer time. Fetch the missing history before lastmod is read. If the
+ * history cannot be fetched, fail. Never stamp URLs from HEAD or the build clock.
+ *
+ * @param {string} [cwd]
+ * @param {(args: readonly string[], cwd: string) => string} [run]
+ */
+export function ensurePageHistory(cwd = process.cwd(), run = runGit) {
+  let shallow = false;
+  try {
+    shallow = readShallow(cwd, run);
+  } catch (error) {
+    throw new Error(
+      `sitemap lastmod: git history for ${PAGE_ROOT} is unavailable (${gitErrorText(error)}). Refusing to stamp sitemap URLs from HEAD or the build clock.`,
+    );
+  }
+  if (!shallow) return;
+
+  /** @type {string} */
+  let remote = '';
+  try {
+    const names = run(['remote'], cwd)
+      .split(/\r?\n/)
+      .map((name) => name.trim())
+      .filter(Boolean);
+    remote = names.includes('origin') ? 'origin' : names[0] || '';
+  } catch (error) {
+    throw new Error(
+      `sitemap lastmod: checkout is shallow and full git history for ${PAGE_ROOT} could not be fetched (${gitErrorText(error)}). Refusing to stamp every URL with HEAD.`,
+    );
+  }
+  if (!remote) {
+    throw new Error(
+      `sitemap lastmod: checkout is shallow and has no git remote to fetch full history for ${PAGE_ROOT}. Refusing to stamp every URL with HEAD.`,
+    );
+  }
+
+  console.log(`sitemap lastmod: shallow checkout; fetching full history for ${PAGE_ROOT} from ${remote}`);
+  /** @type {unknown} */
+  let fetchError;
+  try {
+    run(['fetch', '--unshallow', remote], cwd);
+  } catch (error) {
+    fetchError = error;
+  }
+
+  let stillShallow = true;
+  try {
+    stillShallow = readShallow(cwd, run);
+  } catch (error) {
+    fetchError = fetchError || error;
+    stillShallow = true;
+  }
+  if (stillShallow) {
+    const detail = fetchError ? ` (${gitErrorText(fetchError)})` : '';
+    throw new Error(
+      `sitemap lastmod: checkout is shallow and full git history for ${PAGE_ROOT} could not be fetched${detail}. Refusing to stamp every URL with HEAD.`,
+    );
+  }
+}
+
+/**
+ * A single distinct lastmod means the history does not record per-page commits
+ * (a depth-1 checkout, or a repository with only one commit). Publishing that
+ * map would stamp every URL with HEAD.
+ *
+ * @param {ReadonlyMap<string, string>} byRoute
+ */
+export function assertDistinctLastmods(byRoute) {
+  const distinct = new Set(byRoute.values()).size;
+  if (distinct > 1) return;
+  throw new Error(
+    `sitemap lastmod: expected more than one distinct lastmod for ${PAGE_ROOT}, found ${distinct}. A single date means this checkout does not have per-page history. Refusing to publish a sitemap stamped with one commit.`,
+  );
+}
 
 /**
  * Page source path → newest committer date, as a UTC ISO string.
@@ -81,26 +203,35 @@ function listAstroFiles(dir) {
 /**
  * Last committer date of each page under `src/pages`.
  * One `git log` for the tree; untracked files are left out rather than stamped
- * with the build clock.
+ * with the build clock. A shallow checkout is unshallowed first. One distinct
+ * date fails the build so a single-commit checkout cannot publish.
+ *
  * @param {string} [cwd]
+ * @param {(args: readonly string[], cwd: string) => string} [run]
  * @returns {Map<string, string>}
  */
-export function loadPageLastmods(cwd = process.cwd()) {
+export function loadPageLastmods(cwd = process.cwd(), run = runGit) {
+  ensurePageHistory(cwd, run);
   const files = listAstroFiles(join(cwd, PAGE_ROOT)).map((file) => relative(cwd, file).split(sep).join('/'));
   let log = '';
   try {
-    log = execFileSync(
-      'git',
-      ['-c', 'core.quotepath=false', 'log', '--format=%cI', '--name-only', '--', PAGE_ROOT],
-      { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
-    );
+    log = run(['log', '--format=%cI', '--name-only', '--', PAGE_ROOT], cwd);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`sitemap lastmod: git history for ${PAGE_ROOT} is unavailable (${message})`);
+    throw new Error(
+      `sitemap lastmod: git history for ${PAGE_ROOT} is unavailable (${gitErrorText(error)}). Refusing to stamp sitemap URLs from HEAD or the build clock.`,
+    );
   }
   const byRoute = routesFromPageFiles(files, parseGitNameLog(log));
   if (byRoute.size === 0) {
     throw new Error(`sitemap lastmod: git history for ${PAGE_ROOT} did not match any pages`);
   }
+  assertDistinctLastmods(byRoute);
+  const distinct = new Set(byRoute.values()).size;
+  console.log(`sitemap lastmod: ${byRoute.size} routes, ${distinct} distinct dates`);
   return byRoute;
+}
+
+const entry = process.argv[1];
+if (entry && import.meta.url === pathToFileURL(resolve(entry)).href) {
+  loadPageLastmods();
 }
