@@ -1520,6 +1520,14 @@ export const searchData: SearchItem[] = [
     keywords: ["diesel heater battery runtime", "12v diesel heater battery", "diesel heater power usage", "camper diesel heater battery"],
   },
   {
+    title: "How Long Will a Battery Run a CPAP?",
+    description: "AirSense 10 nights on a 12 V house battery from ResMed's published DC current table, with humidifier and ClimateLine separated from the 53 W / 104 W AC supply.",
+    url: "/learn/how-long-will-a-battery-run-a-cpap/",
+    type: "guide",
+    category: "Home Backup",
+    keywords: ["cpap battery runtime", "how long will a battery run a cpap", "airsense 10 battery", "cpap humidifier current", "climateline battery draw", "12v cpap battery"],
+  },
+  {
     title: "What Size Battery for a Trolling Motor?",
     description: "Complete trolling motor battery sizing guide for 12V, 24V, and 36V systems with runtime calculations.",
     url: "/learn/what-size-battery-for-trolling-motor/",
