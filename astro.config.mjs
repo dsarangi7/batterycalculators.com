@@ -10,8 +10,10 @@ import { collectPublishedPaths } from './scripts/collect-published-paths.mjs';
 import { lastmodForUrl, loadPageLastmods } from './scripts/sitemap-lastmod.mjs';
 import { redirectRules } from './src/seo/plan.mjs';
 
-// Per-URL dates for @astrojs/sitemap serialize(). The integration then stamps
-// sitemap-index.xml with the newest lastmod in each child sitemap.
+// Per-URL dates for @astrojs/sitemap serialize(). loadPageLastmods() fetches
+// full git history when this checkout is shallow, then refuses a single
+// lastmod, so `astro build` cannot publish a sitemap stamped with HEAD.
+// The integration then stamps sitemap-index.xml with the newest of those dates.
 const pageLastmods = loadPageLastmods();
 
 /** @param {string} page */
