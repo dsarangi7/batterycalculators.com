@@ -205,11 +205,17 @@ for (const [locale, config] of Object.entries(LOCALES)) {
     info(`${file}: OK`);
   }
 
-  // Check coverage: each EN week should have a corresponding locale file
+  // English-only editions are valid. Unpublished /pt and /zh URLs 301 to the
+  // English page, and hreflang is emitted only for paths in published-paths.
   console.log(`\n${config.label} coverage check:`);
   for (const [week, enData] of enWeeks) {
     if (!ptWeeks.has(week)) {
-      error(`Missing ${config.label} translation for week ${week} (EN file: ${enData.file})`);
+      const localeHref = `${config.prefix}/news/battery-industry-weekly-${enData.year}-week-${week}`;
+      if (enData.content.includes(localeHref)) {
+        error(`EN week ${week} links to an unpublished ${config.label} path: ${localeHref}`);
+      } else {
+        info(`Week ${week} is English-only; no ${config.label} file (locale URL 301s to English)`);
+      }
     } else {
       const ptData = ptWeeks.get(week);
       // Validate slug consistency
@@ -233,7 +239,11 @@ for (const [week, enData] of enWeeks) {
     const localeFiles = getNewsFiles(config.dir);
     const hasFile = localeFiles.some(f => f.includes(`week-${week}`));
     if (!hasFile) {
-      error(`EN week ${week} hreflang for ${locale} points to non-existent: ${expectedPath}`);
+      if (enData.content.includes(expectedPath)) {
+        error(`EN week ${week} links to a missing ${locale} page: ${expectedPath}`);
+      } else {
+        info(`Week ${week}: English-only; no ${locale} hreflang target`);
+      }
     }
   }
 }

@@ -264,6 +264,26 @@ test('CPAP runtime guide is English-only and slash-canonical', () => {
   assert.equal(rules.includes(`${path} /zh${path} 301`), false);
 });
 
+test('English-only week 48 and 49 locale URLs 301 to the English editions', () => {
+  const live = new Set(collectPublishedPaths());
+  for (const week of [48, 49]) {
+    const english = `/news/battery-industry-weekly-2026-week-${week}/`;
+    assert.equal(live.has(english), true, english);
+    assert.equal(live.has(`/pt${english}`), false);
+    assert.equal(live.has(`/zh${english}`), false);
+    for (const locale of ['pt', 'zh']) {
+      const decision = plan(
+        { hostname: 'batterycalculators.com', pathname: `/${locale}${english}` },
+        live,
+      );
+      assert.deepEqual(decision, { action: 'redirect', status: 301, pathname: english, search: '' });
+    }
+    const rules = redirectRules(live);
+    assert.equal(rules.includes(`/pt${english} ${english} 301`), true);
+    assert.equal(rules.includes(`/zh${english} ${english} 301`), true);
+  }
+});
+
 test('checked-in published paths match the page tree', () => {
   const committed = JSON.parse(readFileSync(new URL('../src/seo/published-paths.json', import.meta.url), 'utf8'));
   assert.deepEqual(committed, collectPublishedPaths());
