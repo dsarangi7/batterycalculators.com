@@ -264,23 +264,33 @@ test('CPAP runtime guide is English-only and slash-canonical', () => {
   assert.equal(rules.includes(`${path} /zh${path} 301`), false);
 });
 
-test('English-only week 48 and 49 locale URLs 301 to the English editions', () => {
+test('weeks 48 and 49 publish PT and ZH editions at trailing-slash URLs', () => {
   const live = new Set(collectPublishedPaths());
   for (const week of [48, 49]) {
     const english = `/news/battery-industry-weekly-2026-week-${week}/`;
     assert.equal(live.has(english), true, english);
-    assert.equal(live.has(`/pt${english}`), false);
-    assert.equal(live.has(`/zh${english}`), false);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: english }, live).action, 'asset');
     for (const locale of ['pt', 'zh']) {
-      const decision = plan(
-        { hostname: 'batterycalculators.com', pathname: `/${locale}${english}` },
-        live,
-      );
-      assert.deepEqual(decision, { action: 'redirect', status: 301, pathname: english, search: '' });
+      const path = `/${locale}${english}`;
+      assert.equal(live.has(path), true, path);
+      assert.equal(plan({ hostname: 'batterycalculators.com', pathname: path }, live).action, 'asset', path);
+      assert.deepEqual(plan({ hostname: 'batterycalculators.com', pathname: path.slice(0, -1) }, live), {
+        action: 'redirect',
+        status: 301,
+        pathname: path,
+        search: '',
+      }, path);
+      assert.equal(plan({ hostname: 'batterycalculators.com', pathname: `${path}index` }, live).pathname, path);
+      assert.equal(plan({ hostname: 'batterycalculators.com', pathname: `${path}index.html` }, live).pathname, path);
+      assert.equal(hrefFor(english, locale, live), path, locale);
+      assert.equal(switcherHref(english, locale, live), path, locale);
+      assert.equal(switcherHref(path, 'en', live), english, locale);
     }
     const rules = redirectRules(live);
-    assert.equal(rules.includes(`/pt${english} ${english} 301`), true);
-    assert.equal(rules.includes(`/zh${english} ${english} 301`), true);
+    assert.equal(rules.includes(`/pt${english} ${english} 301`), false);
+    assert.equal(rules.includes(`/zh${english} ${english} 301`), false);
+    assert.ok(rules.includes(`/pt${english.slice(0, -1)} /pt${english} 301`));
+    assert.ok(rules.includes(`/zh${english.slice(0, -1)} /zh${english} 301`));
   }
 });
 
