@@ -220,6 +220,50 @@ test('redirect file stays within the Workers static rule limit', () => {
   assert.equal(rules.some((rule) => rule.startsWith('/zh/tools/runtime-calculator/ ')), false);
 });
 
+test('CPAP runtime guide is English-only and slash-canonical', () => {
+  const live = new Set(collectPublishedPaths());
+  const path = '/learn/how-long-will-a-battery-run-a-cpap/';
+  assert.equal(live.has(path), true);
+  assert.equal(live.has('/pt/learn/how-long-will-a-battery-run-a-cpap/'), false);
+  assert.equal(live.has('/zh/learn/how-long-will-a-battery-run-a-cpap/'), false);
+
+  assert.equal(plan({ hostname: 'batterycalculators.com', pathname: path }, live).action, 'asset');
+  assert.deepEqual(plan({ hostname: 'batterycalculators.com', pathname: path.slice(0, -1) }, live), {
+    action: 'redirect',
+    status: 301,
+    pathname: path,
+    search: '',
+  });
+  assert.equal(
+    plan({ hostname: 'batterycalculators.com', pathname: `${path}index` }, live).pathname,
+    path,
+  );
+  assert.equal(
+    plan({ hostname: 'batterycalculators.com', pathname: `${path}index.html` }, live).pathname,
+    path,
+  );
+
+  for (const locale of ['pt', 'zh']) {
+    const twin = `/${locale}${path}`;
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).action, 'redirect', twin);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).status, 301, twin);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).pathname, path, twin);
+    assert.equal(hrefFor(path, locale, live), path, locale);
+    assert.equal(switcherHref(path, locale, live), `/${locale}/`, locale);
+  }
+  assert.equal(hrefFor(path, 'en', live), path);
+  assert.equal(switcherHref(path, 'en', live), path);
+
+  const rules = redirectRules(live);
+  assert.ok(rules.includes(`${path.slice(0, -1)} ${path} 301`));
+  assert.ok(rules.includes(`${path}index ${path} 301`));
+  assert.ok(rules.includes(`${path}index.html ${path} 301`));
+  assert.ok(rules.includes(`/pt${path} ${path} 301`));
+  assert.ok(rules.includes(`/zh${path} ${path} 301`));
+  assert.equal(rules.includes(`${path} /pt${path} 301`), false);
+  assert.equal(rules.includes(`${path} /zh${path} 301`), false);
+});
+
 test('English-only week 48 and 49 locale URLs 301 to the English editions', () => {
   const live = new Set(collectPublishedPaths());
   for (const week of [48, 49]) {

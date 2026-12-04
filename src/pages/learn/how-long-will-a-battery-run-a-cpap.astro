@@ -1,0 +1,555 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import CalculatorCard from '../../components/CalculatorCard.astro';
+import FormulaBox from '../../components/FormulaBox.astro';
+import FAQSection from '../../components/FAQSection.astro';
+import Breadcrumb from '../../components/Breadcrumb.astro';
+
+/**
+ * Figures below are transcribed from three ResMed PDFs (read 2026-12-01).
+ * Do not replace a current, watt, or amp-hour with a forum estimate.
+ *
+ * 1. ResMed Battery Guide, 198103/7 2018-08
+ *    https://document.resmed.com/en-us/documents/articles/198103_battery-guide_glo_eng.pdf
+ *    Converter Battery Tables → Air10 series. Current is "Current draw @ 12 V DC".
+ *    The Ah column is the published deep-cycle size for 8 hours and includes a 50% safety margin.
+ * 2. Air10 DC/DC Converter 90W User Guide, model no. 370003
+ *    https://document.resmed.com/documents/products/accessory/air-10-s9-90w-dc-converter/user-guide/air10-s9-dc-converter-90w_user-guide_glo_mul.pdf
+ * 3. AirSense 10 device with humidifier, user guide, American English
+ *    https://document.resmed.com/en-us/documents/products/machine/airsense-series/user-guide/airsense-10-device-with-humidifier_user-guide_amer_eng.pdf
+ *    90W power supply unit: typical 53W (57VA), peak 104W (108VA).
+ */
+
+const n2 = (value: number) => value.toFixed(2);
+
+const LFP_USABLE_AH = 100 * 0.8;
+const LFP_USABLE_WH = 100 * 12.8 * 0.8;
+const AGM_USABLE_AH = 100 * 0.5;
+const AGM_USABLE_WH = 100 * 12.8 * 0.5;
+const NIGHT_H = 8;
+const INVERTER_ETA = 0.9;
+const AC_TYPICAL_W = 53;
+const AC_PEAK_W = 104;
+
+type PressureRow = { cm: number; ah: number; amps: number };
+type Setup = { id: string; label: string; rows: PressureRow[] };
+
+const airsense10: Setup[] = [
+  {
+    id: 'slimline',
+    label: 'SlimLine tubing',
+    rows: [
+      { cm: 6, ah: 9, amps: 0.7 },
+      { cm: 8, ah: 10, amps: 0.79 },
+      { cm: 10, ah: 12, amps: 0.93 },
+      { cm: 12, ah: 13, amps: 1.06 },
+      { cm: 16, ah: 15, amps: 1.23 },
+      { cm: 20, ah: 20, amps: 1.66 },
+    ],
+  },
+  {
+    id: 'slimline-h4',
+    label: 'SlimLine tubing, humidifier (@ 4)',
+    rows: [
+      { cm: 6, ah: 21, amps: 1.73 },
+      { cm: 8, ah: 24, amps: 2.0 },
+      { cm: 10, ah: 28, amps: 2.3 },
+      { cm: 12, ah: 32, amps: 2.61 },
+      { cm: 16, ah: 40, amps: 3.33 },
+      { cm: 20, ah: 51, amps: 4.19 },
+    ],
+  },
+  {
+    id: 'slimline-h8',
+    label: 'SlimLine tubing, humidifier (@ 8)',
+    rows: [
+      { cm: 6, ah: 42, amps: 3.44 },
+      { cm: 8, ah: 42, amps: 3.49 },
+      { cm: 10, ah: 44, amps: 3.66 },
+      { cm: 12, ah: 47, amps: 3.86 },
+      { cm: 16, ah: 51, amps: 4.18 },
+      { cm: 20, ah: 56, amps: 4.59 },
+    ],
+  },
+  {
+    id: 'climateline-30',
+    label: 'ClimateLineAir (@ 30°C)',
+    rows: [
+      { cm: 6, ah: 13, amps: 1.06 },
+      { cm: 8, ah: 15, amps: 1.2 },
+      { cm: 10, ah: 19, amps: 1.52 },
+      { cm: 12, ah: 24, amps: 1.96 },
+      { cm: 16, ah: 33, amps: 2.68 },
+      { cm: 20, ah: 42, amps: 3.5 },
+    ],
+  },
+  {
+    id: 'climateline-auto',
+    label: 'ClimateLine Air tubing, humidifier (@ Auto)',
+    rows: [
+      { cm: 6, ah: 38, amps: 3.12 },
+      { cm: 8, ah: 43, amps: 3.55 },
+      { cm: 10, ah: 46, amps: 3.77 },
+      { cm: 12, ah: 49, amps: 4.02 },
+      { cm: 16, ah: 51, amps: 4.21 },
+      { cm: 20, ah: 53, amps: 4.35 },
+    ],
+  },
+  {
+    id: 'climateline-h8',
+    label: 'ClimateLine Air tubing (@ 30°C), humidifier (@ 8)',
+    rows: [
+      { cm: 6, ah: 57, amps: 4.71 },
+      { cm: 8, ah: 58, amps: 4.77 },
+      { cm: 10, ah: 60, amps: 4.92 },
+      { cm: 12, ah: 62, amps: 5.12 },
+      { cm: 16, ah: 65, amps: 5.37 },
+      { cm: 20, ah: 68, amps: 5.61 },
+    ],
+  },
+];
+
+const airmini: PressureRow[] = [
+  { cm: 6, ah: 4, amps: 0.37 },
+  { cm: 8, ah: 5, amps: 0.4 },
+  { cm: 10, ah: 5, amps: 0.45 },
+  { cm: 12, ah: 6, amps: 0.5 },
+  { cm: 16, ah: 8, amps: 0.63 },
+  { cm: 20, ah: 9, amps: 0.76 },
+];
+
+const rowAt = (id: string, cm: number) => {
+  const setup = airsense10.find((item) => item.id === id);
+  const row = setup?.rows.find((item) => item.cm === cm);
+  if (!setup || !row) throw new Error(`Missing AirSense 10 row ${id} @ ${cm}`);
+  return { ...setup, ...row };
+};
+
+const dcNight = (amps: number, usableAh: number) => {
+  const perNightAh = amps * NIGHT_H;
+  const fullNights = Math.floor(usableAh / perNightAh + 1e-9);
+  const leftAh = usableAh - fullNights * perNightAh;
+  return {
+    wattsAt12: n2(amps * 12),
+    perNightAh: n2(perNightAh),
+    perNightWh: n2(amps * 12 * NIGHT_H),
+    nights: n2(usableAh / perNightAh),
+    hours: n2(usableAh / amps),
+    fullNights,
+    leftAh: n2(leftAh),
+    extraHours: n2(leftAh / amps),
+  };
+};
+
+const tenCm = airsense10.map((setup) => {
+  const row = setup.rows.find((item) => item.cm === 10);
+  if (!row) throw new Error(`Missing 10 cm row for ${setup.id}`);
+  return {
+    ...setup,
+    ...row,
+    dc: dcNight(row.amps, LFP_USABLE_AH),
+    agm: dcNight(row.amps, AGM_USABLE_AH),
+    resmedNightsOn100Ah: n2(100 / row.ah),
+  };
+});
+
+const slim = rowAt('slimline', 10);
+const humid8 = rowAt('slimline-h8', 10);
+const climateHigh = rowAt('climateline-h8', 10);
+const slimLfp = dcNight(slim.amps, LFP_USABLE_AH);
+const highLfp = dcNight(climateHigh.amps, LFP_USABLE_AH);
+const highAgm = dcNight(climateHigh.amps, AGM_USABLE_AH);
+const slimLedger = [1, 2, 3].map((night) => ({
+  night,
+  left: n2(LFP_USABLE_AH - night * slim.amps * NIGHT_H),
+}));
+const highLedger = [1, 2].map((night) => ({
+  night,
+  left: n2(LFP_USABLE_AH - night * climateHigh.amps * NIGHT_H),
+}));
+
+const acBatteryTypicalW = AC_TYPICAL_W / INVERTER_ETA;
+const acBatteryPeakW = AC_PEAK_W / INVERTER_ETA;
+const lfpAcHours = (LFP_USABLE_WH * INVERTER_ETA) / AC_TYPICAL_W;
+const agmAcHours = (AGM_USABLE_WH * INVERTER_ETA) / AC_TYPICAL_W;
+const currentRatio = n2(climateHigh.amps / slim.amps);
+const humidifierRatio = n2(humid8.amps / slim.amps);
+
+const disclaimer =
+  'This page is an electrical runtime estimate for published ResMed power figures. It is not medical advice, not a therapy instruction, and not a clinical endorsement of any device, pressure, humidifier setting, mask, or battery. Do not change a prescribed pressure, humidity level, or heated-tube setting in order to lengthen runtime. Confirm the model and the power accessory against the current manufacturer documents before relying on a table, and follow the device and battery instructions for installation and charging.';
+
+const faqItems = [
+  {
+    question: 'How long will a battery run a CPAP?',
+    answer: `For a ResMed AirSense 10 on the DC converter path, use the published 12 V current for the pressure and the tube/humidifier row, then divide usable amp-hours by that current. At 10 cm H2O, SlimLine tubing with no humidifier setting printed is ${slim.amps.toFixed(2)} A. A 100 Ah LiFePO4 battery at 80% depth of discharge has 80 Ah usable, which is ${slimLfp.fullNights} full 8-hour nights and ${slimLfp.extraHours} hours more. The same pressure with ClimateLine Air at 30°C and humidifier setting 8 is ${climateHigh.amps.toFixed(2)} A, which is ${highLfp.fullNights} full nights and ${highLfp.extraHours} hours on that same 80 Ah. These hour counts are calculated here. ResMed publishes the current and an 8-hour battery size, not a 100 Ah runtime.`,
+  },
+  {
+    question: 'How much current does an AirSense 10 draw at 12 V?',
+    answer: `ResMed's battery guide lists current at 12 V DC for AirSense 10 CPAP, Elite, AutoSet, and AutoSet for Her together, by pressure, tube, and humidifier. At 10 cm H2O the SlimLine row is ${slim.amps.toFixed(2)} A (published 8-hour size ${slim.ah} Ah, including a 50% safety margin). SlimLine with humidifier setting 8 is ${humid8.amps.toFixed(2)} A (${humid8.ah} Ah). ClimateLine Air at 30°C with humidifier setting 8 is ${climateHigh.amps.toFixed(2)} A (${climateHigh.ah} Ah). The guide says to use the next higher listed pressure when yours is not in the table.`,
+  },
+  {
+    question: 'Does the humidifier or ClimateLine change the battery drain?',
+    answer: `Yes. At 10 cm H2O the published current rises from ${slim.amps.toFixed(2)} A on the SlimLine row to ${humid8.amps.toFixed(2)} A with humidifier setting 8 (${humidifierRatio} times) and to ${climateHigh.amps.toFixed(2)} A with ClimateLine Air at 30°C and humidifier setting 8 (${currentRatio} times). The AirSense 10 user guide's travel section says that, when an external battery is in use, turning Humidity Level to Off maximizes battery life. That is a power statement in the manual. This page does not tell you to change a humidity setting that was prescribed for you.`,
+  },
+  {
+    question: 'Is the DC converter path the same as running the AC power supply from an inverter?',
+    answer: `No. The DC examples use the battery guide's 12 V current, which already applies to the appropriate ResMed DC-to-DC converter, so inverter efficiency is not applied again. The AirSense 10 user guide lists the 90 W AC power supply at 53 W typical (57 VA) and 104 W peak (108 VA). Those two figures are not split by humidifier, ClimateLine, or pressure. The battery guide's inverter steps and inverter amp tables do not include the Air10 series.`,
+  },
+  {
+    question: 'Can I use this table for an AirSense 11 or an AirMini?',
+    answer: 'AirSense 11 does not appear in the battery guide, the Air10 DC/DC converter user guide, or the AirSense 10 user guide fetched for this page, so there is no AirSense 11 current or wattage here. AirMini has its own converter table in the same battery guide (AirMini DC/DC converter, part number 38839), with current by treatment pressure only. That table does not split humidifier or ClimateLine.',
+  },
+  {
+    question: 'What battery size does ResMed publish for one night?',
+    answer: 'The battery guide sizes a stand-alone deep-cycle battery for one 8-hour period and states that every Ah figure includes a 50% safety margin. It assumes the battery is recharged after that use. Its FAQ says that if you cannot charge every day, multiply the table Ah by the number of days between charges. That margin-included Ah is a different quantity from the depth-of-discharge night counts on this page. Do not subtract 50% and then also apply an 80% or 50% depth of discharge to the same Ah.',
+  },
+];
+---
+
+<Layout
+  title="How Long Will a Battery Run a CPAP? | Battery Calculators"
+  description="AirSense 10 runtime on a 12 V house battery from ResMed's DC current table, with humidifier and ClimateLine separated from the 53 W / 104 W AC supply."
+  canonical="https://batterycalculators.com/learn/how-long-will-a-battery-run-a-cpap"
+  schema="faqPage"
+  schemaName="How Long Will a Battery Run a CPAP?"
+  schemaDescription="Electrical runtime for a ResMed AirSense 10 on a 12 V house battery, using the published DC current table and the 90 W AC supply ratings."
+  schemaUrl="https://batterycalculators.com/learn/how-long-will-a-battery-run-a-cpap"
+  faqItems={faqItems}
+>
+  <div class="max-w-3xl mx-auto">
+    <div class="mb-12 border-b border-hairline pb-8">
+      <a href="/learn/" class="text-label-uppercase text-xs text-muted hover:text-primary transition-colors mb-4 inline-block">← Back to Guides</a>
+      <Breadcrumb items={[
+        { label: "Learning Center", href: "/learn/" },
+        { label: "How Long Will a Battery Run a CPAP?" }
+      ]} />
+      <span class="text-label-uppercase text-m-blue-light text-xs block mb-4">HOME BACKUP</span>
+      <h1 class="text-display-md text-primary mb-6">How Long Will a Battery Run a CPAP?</h1>
+      <p class="text-body-md text-body font-light">
+        Runtime follows the current the machine actually draws. For a ResMed AirSense 10, that current is published at 12 V DC by treatment pressure, tubing, and humidifier. Heated humidification and ClimateLine tubing raise it several times above the blower-only row. A house battery's nights then come from that current, the battery's usable amp-hours, and — only on the AC path — inverter efficiency.
+      </p>
+    </div>
+
+    <div class="flex flex-col gap-12">
+
+      <aside class="border border-hairline bg-surface-soft p-6">
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">Not Medical Advice</h2>
+        <p class="text-body-sm text-muted">{disclaimer}</p>
+      </aside>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">Quick Answer</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          At 10 cm H<sub>2</sub>O on the ResMed DC converter path, the battery guide lists <strong class="text-primary">{slim.amps.toFixed(2)} A</strong> for SlimLine tubing and <strong class="text-primary">{climateHigh.amps.toFixed(2)} A</strong> for ClimateLine Air at 30°C with humidifier setting 8. That is {currentRatio} times the current. A 100 Ah LiFePO4 battery at 80% depth of discharge (80 Ah usable, 1,024 Wh at 12.8 V) covers <strong class="text-primary">{slimLfp.fullNights} full 8-hour nights plus {slimLfp.extraHours} hours</strong> on the low row, and <strong class="text-primary">{highLfp.fullNights} full nights plus {highLfp.extraHours} hours</strong> on the high row.
+        </p>
+        <p class="text-body-md text-body font-light mb-4">
+          The AC power supply is a separate path. The AirSense 10 user guide rates the 90 W supply at <strong class="text-primary">53 W typical (57 VA)</strong> and <strong class="text-primary">104 W peak (108 VA)</strong>, with no split by humidifier or pressure. At a 90% inverter efficiency taken from the <a href="/learn/how-to-calculate-battery-runtime/" class="text-m-blue-light underline hover:text-primary">runtime method</a>, the same 1,024 Wh runs the 53 W typical figure for {n2(lfpAcHours)} hours ({n2(lfpAcHours / NIGHT_H)} nights of 8 hours). The 104 W peak is the supply's peak, not an all-night average.
+        </p>
+        <div class="bg-surface-soft border border-hairline overflow-x-auto">
+          <table class="w-full text-left text-body-sm min-w-[40rem]">
+            <thead>
+              <tr class="border-b border-hairline bg-surface-card">
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">AirSense 10 at 10 cm H<sub>2</sub>O</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">12 V current</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">ResMed 8-hour Ah</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">100 Ah LFP, 80% DoD</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">100 Ah lead-acid, 50% DoD</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-hairline">
+              {tenCm.map((row) => (
+                <tr>
+                  <td class="p-4 text-muted">{row.label}</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.amps.toFixed(2)} A</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.ah} Ah</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.dc.fullNights} nights + {row.dc.extraHours} h</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.agm.fullNights} nights + {row.agm.extraHours} h</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-caption text-muted mt-2">
+          Currents and the 8-hour Ah column are copied from ResMed Battery Guide 198103/7 (2018-08), Converter Battery Tables, Air10 series. The Ah column already includes ResMed's 50% safety margin. Night counts use amp-hours only: usable Ah ÷ (current × 8). They do not apply that 50% margin a second time. The four AirSense 10 model names in the guide share each row.
+        </p>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">Two Electrical Paths</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          ResMed's battery guide recommends a DC-to-DC converter ahead of a DC-to-AC inverter, and it prints separate instructions for each. The converter section covers AirMini, AirSolutions 10, S9, and Stellar. The inverter section covers S9, VPAP III, AutoSet CS2, VPAP Adapt, and Stellar. AirSense 10 is in the converter tables. It is not in the inverter tables.
+        </p>
+        <div class="flex flex-col gap-6">
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">DC path: ResMed DC-to-DC converter</h3>
+            <p class="text-body-sm text-muted">
+              The Air10 converter named in the battery guide is part number 37297. The current column is the draw at 12 V DC while that converter is in the circuit, so the night math on this path is amp-hours in and amp-hours out. Watts at the table voltage are current × 12 V, for comparison with the AC supply only. Inverter efficiency does not belong on this path.
+            </p>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">AC path: 90 W power supply and an inverter</h3>
+            <p class="text-body-sm text-muted">
+              The AirSense 10 user guide lists one 90 W power supply: AC input 100–240 V, 50–60 Hz, 1.0–1.5 A, Class II (and 115 V, 400 Hz, 1.5 A, Class II, nominal for aircraft use), DC output 24 V at 3.75 A, typical power consumption 53 W (57 VA), peak power consumption 104 W (108 VA). 24 V × 3.75 A = 90 W, which is the supply's rated DC output. The all-night figure the guide publishes is 53 W typical. Peak 104 W is what the inverter has to be able to supply, not a substitute for the typical wattage.
+            </p>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">Converter nameplate, model 370003</h3>
+            <p class="text-body-sm text-muted">
+              The Air10 DC/DC Converter 90W user guide is model number 370003, for AirSense 10, AirCurve 10, and Lumis. Its English specifications list input 12 V / 24 V at 13 A / 6.5 A, output 24 V at 3.75 A, typical power consumption 51 W, and peak power consumption 106 W. The battery guide's part number for the Air10 converter is 37297. These pages were both fetched, and they do not say that 370003 and 37297 are the same part. The night examples use the battery-guide current table. The 51 W and 106 W ratings are the model 370003 nameplate only. The highest AirSense 10 current in the battery-guide table is 5.61 A, which is under the 13 A, 12 V input rating printed for model 370003.
+            </p>
+          </CalculatorCard>
+        </div>
+        <p class="text-body-sm text-muted mt-4">
+          The converter guide states that an Air10 or Lumis device with the HumidAir humidifier attached uses considerably more power than the device alone. The battery-guide rows are the numbers behind that statement. The AirSense 10 travel section says to turn Humidity Level to Off when using an external battery, in order to maximize battery life.
+        </p>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">AirSense 10 Current at 12 V DC</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          Each block is one product cell in the converter table. The guide groups AirSense 10 CPAP, AirSense 10 Elite, AirSense 10 AutoSet, and AirSense 10 AutoSet for Her on the same currents. Where a block does not mention a humidifier, no humidifier setting is printed for that block. ClimateLine and humidifier settings are copied as labeled, including the guide's own spacing of "ClimateLineAir" and "ClimateLine Air".
+        </p>
+        <div class="bg-surface-soft border border-hairline overflow-x-auto">
+          <table class="w-full text-left text-body-sm min-w-[36rem]">
+            <thead>
+              <tr class="border-b border-hairline bg-surface-card">
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">Setup</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">Pressure (cm H<sub>2</sub>O)</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">8-hour size (Ah)</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">Current @ 12 V DC (A)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {airsense10.map((setup) => (
+                setup.rows.map((row) => (
+                  <tr class="border-t border-hairline">
+                    <td class="p-4 text-muted">{setup.label}</td>
+                    <td class="p-4 font-mono text-primary">{row.cm}</td>
+                    <td class="p-4 font-mono text-primary">{row.ah}</td>
+                    <td class="p-4 font-mono text-primary">{row.amps.toFixed(2)}</td>
+                  </tr>
+                ))
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-caption text-muted mt-2">
+          Source: ResMed Battery Guide 198103/7 2018-08, pages covering the Air10 converter tables. Battery sizes are for 8-hour use and include a 50% safety margin. If your pressure is between listed values, the guide says to use the next highest listed pressure. The guide does not publish mask leak, respiratory rate, or altitude for this Air10 table. Standard tubing and ClimateLineAir Oxy are not rows in this table.
+        </p>
+      </section>
+
+      <FormulaBox title="Usable Energy, Then the Published Current">
+        <p>
+          The general runtime method — capacity, nominal voltage, depth of discharge, and efficiency — is already written out in <a href="/learn/how-to-calculate-battery-runtime/" class="text-m-blue-light underline hover:text-primary">How to Calculate Battery Runtime</a>. The 100 Ah watt-hour figures used on the AC path are the same ones as in <a href="/learn/how-long-will-a-100ah-battery-last/" class="text-m-blue-light underline hover:text-primary">How Long Will a 100Ah Battery Last?</a>: 100 Ah × 12.8 V × 0.80 = 1,024 Wh for LiFePO4, and 100 Ah × 12.8 V × 0.50 = 640 Wh for AGM lead-acid.
+        </p>
+        <div class="bg-surface-soft p-4 font-mono text-primary border border-hairline my-2">
+          DC nights = (Battery Ah × DoD) / (Table current in A × 8 h)
+        </div>
+        <div class="bg-surface-soft p-4 font-mono text-primary border border-hairline my-2">
+          AC hours = (Battery Ah × Nominal V × DoD × Inverter efficiency) / 53 W
+        </div>
+        <p>
+          On the DC path the table current is already the 12 V battery current, so the night count stays in amp-hours. Dividing 12.8 V watt-hours by (current × 12 V) would mix the cell nominal voltage with the table's 12 V test point, and this page does not do that. Inverter efficiency is used only on the AC path. ResMed's 50% safety margin stays inside the published Ah column. It is not multiplied in again. Temperature derating is not applied, because this table does not publish one; the runtime guide covers cold-weather capacity when you need it.
+        </p>
+      </FormulaBox>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-6">Worked Example 1: DC Path, No Humidifier Row</h2>
+        <CalculatorCard>
+          <div class="flex flex-col gap-4 text-body-sm text-muted">
+            <p><strong>Scenario:</strong> One 100 Ah 12 V house battery, AirSense 10, SlimLine tubing, 10 cm H<sub>2</sub>O, ResMed DC converter. The battery guide prints no humidifier setting on this row. Nights are 8 hours, matching the guide's usage period.</p>
+            <p><strong>Published inputs:</strong></p>
+            <ul class="list-disc pl-6 flex flex-col gap-1">
+              <li>Current at 12 V DC: {slim.amps.toFixed(2)} A</li>
+              <li>Published 8-hour battery size, including 50% margin: {slim.ah} Ah</li>
+              <li>LiFePO4 usable charge: 100 Ah × 0.80 = {LFP_USABLE_AH} Ah ({LFP_USABLE_WH.toFixed(0)} Wh at 12.8 V)</li>
+            </ul>
+            <p><strong>Step 1:</strong> Charge removed in one 8-hour night:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {slim.amps.toFixed(2)} A × 8 h = {slimLfp.perNightAh} Ah ({slimLfp.wattsAt12} W × 8 h = {slimLfp.perNightWh} Wh at 12 V)
+            </div>
+            <p><strong>Step 2:</strong> Usable amp-hours left after each night, from 80 Ah:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {slimLedger.map((item) => `Night ${item.night}: ${item.left} Ah left`).join(' · ')}
+            </div>
+            <p><strong>Step 3:</strong> Full nights, then the remainder:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              80 Ah / {slimLfp.perNightAh} Ah = {slimLfp.nights} nights → {slimLfp.fullNights} full nights, then {slimLfp.extraHours} h
+            </div>
+            <p class="pt-2 border-t border-hairline"><strong>Result:</strong> The 100 Ah LiFePO4 battery runs this row for {slimLfp.fullNights} nights and {slimLfp.extraHours} hours. ResMed's own multi-day method is different: divide the nameplate amp-hours by the published margin-included size, 100 / {slim.ah} = {n2(100 / slim.ah)} nights, and do not also apply the 80% depth of discharge. A 100 Ah lead-acid battery at 50% depth of discharge has 50 Ah usable, which is {dcNight(slim.amps, AGM_USABLE_AH).fullNights} full nights and {dcNight(slim.amps, AGM_USABLE_AH).extraHours} hours on this same current.</p>
+          </div>
+        </CalculatorCard>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-6">Worked Example 2: DC Path, ClimateLine and Humidifier at 8</h2>
+        <CalculatorCard>
+          <div class="flex flex-col gap-4 text-body-sm text-muted">
+            <p><strong>Scenario:</strong> The same 100 Ah house battery and the same 10 cm H<sub>2</sub>O, on the row labeled ClimateLine Air tubing at 30°C with humidifier setting 8.</p>
+            <p><strong>Published inputs:</strong></p>
+            <ul class="list-disc pl-6 flex flex-col gap-1">
+              <li>Current at 12 V DC: {climateHigh.amps.toFixed(2)} A ({currentRatio} times the SlimLine row at this pressure)</li>
+              <li>Published 8-hour battery size, including 50% margin: {climateHigh.ah} Ah</li>
+              <li>Power at the table's 12 V: {highLfp.wattsAt12} W</li>
+            </ul>
+            <p><strong>Step 1:</strong> One 8-hour night:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {climateHigh.amps.toFixed(2)} A × 8 h = {highLfp.perNightAh} Ah ({highLfp.perNightWh} Wh at 12 V)
+            </div>
+            <p><strong>Step 2:</strong> LiFePO4 balance, starting from 80 Ah usable:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {highLedger.map((item) => `After night ${item.night}: ${item.left} Ah`).join(' · ')}
+            </div>
+            <p><strong>Step 3:</strong> The third night:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {highLfp.leftAh} Ah left / {climateHigh.amps.toFixed(2)} A = {highLfp.extraHours} h, so night 3 does not finish
+            </div>
+            <p><strong>Lead-acid at 50% DoD, 50 Ah usable:</strong></p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              Night 1 leaves {n2(AGM_USABLE_AH - climateHigh.amps * NIGHT_H)} Ah · night 2 runs {highAgm.extraHours} h
+            </div>
+            <p class="pt-2 border-t border-hairline"><strong>Result:</strong> Humidification and the heated tube, not the difference between nearby pressures, dominate this table. On humidifier setting 8 with SlimLine, the guide goes from {rowAt('slimline-h8', 6).amps.toFixed(2)} A at 6 cm H<sub>2</sub>O to {rowAt('slimline-h8', 20).amps.toFixed(2)} A at 20 cm H<sub>2</sub>O. That pressure step is smaller than the step from {slim.amps.toFixed(2)} A to {humid8.amps.toFixed(2)} A when the humidifier setting at 10 cm H<sub>2</sub>O goes from the unlabeled SlimLine row to setting 8. ResMed's margin-included size for this high row is {climateHigh.ah} Ah, and 100 / {climateHigh.ah} = {n2(100 / climateHigh.ah)} of those nights on a 100 Ah nameplate.</p>
+          </div>
+        </CalculatorCard>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-6">Worked Example 3: Optional Inverter and the AC Supply</h2>
+        <CalculatorCard>
+          <div class="flex flex-col gap-4 text-body-sm text-muted">
+            <p><strong>Scenario:</strong> The AirSense 10 90 W AC power supply is plugged into an inverter, which is fed by the same 100 Ah house battery. There is no AirSense 10 row in the battery guide's inverter tables, so this example starts from the user guide's supply ratings and the runtime guide's efficiency term.</p>
+            <p><strong>Published inputs, and one stated efficiency:</strong></p>
+            <ul class="list-disc pl-6 flex flex-col gap-1">
+              <li>Typical power consumption: {AC_TYPICAL_W} W (57 VA)</li>
+              <li>Peak power consumption: {AC_PEAK_W} W (108 VA)</li>
+              <li>Inverter efficiency in this example: 90%, the worked example in the runtime guide. It is not a ResMed measurement.</li>
+              <li>LiFePO4 usable energy: {LFP_USABLE_WH.toFixed(0)} Wh. Lead-acid usable energy: {AGM_USABLE_WH.toFixed(0)} Wh.</li>
+            </ul>
+            <p><strong>Step 1:</strong> Battery-side power at the typical AC wattage:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {AC_TYPICAL_W} W / 0.90 = {n2(acBatteryTypicalW)} W from the battery
+            </div>
+            <p><strong>Step 2:</strong> LiFePO4 runtime at 53 W typical:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {LFP_USABLE_WH.toFixed(0)} Wh × 0.90 / {AC_TYPICAL_W} W = {n2(lfpAcHours)} h ({n2(lfpAcHours / NIGHT_H)} nights of 8 h)
+            </div>
+            <p><strong>Step 3:</strong> Lead-acid runtime at the same 53 W:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {AGM_USABLE_WH.toFixed(0)} Wh × 0.90 / {AC_TYPICAL_W} W = {n2(agmAcHours)} h ({n2(agmAcHours / NIGHT_H)} nights of 8 h)
+            </div>
+            <p><strong>Step 4:</strong> Peak, as a supply rating the inverter must cover:</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {AC_PEAK_W} W / 0.90 = {n2(acBatteryPeakW)} W from the battery while the supply is at its published peak
+            </div>
+            <p class="pt-2 border-t border-hairline"><strong>Result:</strong> At 53 W typical and 90% inverter efficiency, the 100 Ah LiFePO4 battery runs {n2(lfpAcHours)} hours and the 100 Ah lead-acid example runs {n2(agmAcHours)} hours. This page does not turn 104 W into a night length. The user guide does not say the machine sits at peak all night, and it does not publish a humidifier split for either wattage. The battery guide's 300 W continuous / 500 W peak pure-sine recommendation is stated for the products in its inverter section. Air10 is not in that list, so it is not applied here. Enter 53 W, or a current from the DC table converted at 12 V, in the <a href="/cpap-battery-backup-calculator/" class="text-m-blue-light underline hover:text-primary">CPAP Battery Backup Calculator</a> when you want a different efficiency or a safety margin of your own. On the DC path, leave inverter efficiency at 100% in that calculator, because the table current is already the battery current.</p>
+          </div>
+        </CalculatorCard>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">What These Documents Do Not Contain</h2>
+        <div class="flex flex-col gap-4 text-body-md text-body font-light">
+          <p>AirSense 11 is not in any of the three PDFs. This page has no AirSense 11 amps, watts, or runtime.</p>
+          <p>The battery guide's inverter battery tables have no AirSense 10 or other Air10 row. There is no official inverter amp-hour size to copy for this machine.</p>
+          <p>The 53 W and 104 W supply ratings are single figures. They are not published once for humidifier on and again for humidifier off.</p>
+          <p>Model 370003's 51 W typical and 106 W peak are not substituted for the pressure table, and the part number 37297 in the battery guide is not treated as model 370003.</p>
+          <p>The Air10 table does not list Standard tubing or ClimateLineAir Oxy. Those currents are not estimated here.</p>
+          <p>ResMed describes deep-cycle batteries as able to see discharges of 80% or more, and says marine batteries generally should not be discharged beyond 60%. The worked columns use this site's 80% LiFePO4 and 50% lead-acid limits from the 100 Ah guide. A marine battery's own limit belongs in that same amp-hour division, using the battery maker's depth of discharge.</p>
+        </div>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">AirMini, From the Same Battery Guide</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          The converter tables include AirMini on its own DC/DC converter, part number 38839. The product cell is "AirMini" at each treatment pressure. No humidifier or ClimateLine split is printed, so this page does not add one. The worked night counts above stay on the AirSense 10 table.
+        </p>
+        <div class="bg-surface-soft border border-hairline overflow-x-auto">
+          <table class="w-full text-left text-body-sm">
+            <thead>
+              <tr class="border-b border-hairline bg-surface-card">
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">Treatment pressure (cm H<sub>2</sub>O)</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">8-hour size (Ah)</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">Current @ 12 V DC (A)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-hairline">
+              {airmini.map((row) => (
+                <tr>
+                  <td class="p-4 font-mono text-primary">{row.cm}</td>
+                  <td class="p-4 font-mono text-primary">{row.ah}</td>
+                  <td class="p-4 font-mono text-primary">{row.amps.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-caption text-muted mt-2">Source: the same battery guide, AirMini converter table. The 8-hour Ah column includes the guide's 50% safety margin.</p>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">Sources</h2>
+        <ul class="list-disc pl-6 flex flex-col gap-3 text-body-sm text-muted">
+          <li>
+            <a href="https://document.resmed.com/en-us/documents/articles/198103_battery-guide_glo_eng.pdf" class="text-m-blue-light underline hover:text-primary">ResMed Battery Guide</a>, document 198103/7, 2018-08. Stand-alone deep-cycle batteries. AirSense 10 and AirMini current and 8-hour Ah are taken from the Converter Battery Tables. The guide also states the 8-hour assumption, the 50% margin, the daily-recharge assumption, the "multiply Ah by days" FAQ, the deep-cycle and marine discharge descriptions, converter part numbers 37297 (Air10) and 38839 (AirMini), and which products the inverter section covers.
+          </li>
+          <li>
+            <a href="https://document.resmed.com/documents/products/accessory/air-10-s9-90w-dc-converter/user-guide/air10-s9-dc-converter-90w_user-guide_glo_mul.pdf" class="text-m-blue-light underline hover:text-primary">Air10 DC/DC Converter 90W User Guide</a>, model no. 370003. Input 12 V/24 V at 13/6.5 A, output 24 V at 3.75 A, typical power consumption 51 W, peak power consumption 106 W, and the note that HumidAir draws considerably more than the device alone.
+          </li>
+          <li>
+            <a href="https://document.resmed.com/en-us/documents/products/machine/airsense-series/user-guide/airsense-10-device-with-humidifier_user-guide_amer_eng.pdf" class="text-m-blue-light underline hover:text-primary">AirSense 10 user guide</a> (AutoSet, AutoSet for Her, Elite, and CPAP, with humidifier). 90 W power supply typical 53 W (57 VA) and peak 104 W (108 VA), DC output 24 V at 3.75 A, and the travel note to set Humidity Level to Off on an external battery.
+          </li>
+        </ul>
+      </section>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <CalculatorCard class="border-m-blue-light">
+          <h3 class="text-label-uppercase text-primary text-xs mb-3">Run Your Own Wattage</h3>
+          <p class="text-body-sm text-muted mb-4">
+            The CPAP calculator takes the watts you enter. For an AirSense 10 on the DC path, use current × 12 V from the table and do not add inverter loss again. For the AC path, start from 53 W typical and your inverter's efficiency.
+          </p>
+          <a href="/cpap-battery-backup-calculator/" class="btn-primary text-xs py-3 px-6 inline-block">Open CPAP Battery Calculator</a>
+        </CalculatorCard>
+        <CalculatorCard class="border-m-blue-light">
+          <h3 class="text-label-uppercase text-primary text-xs mb-3">100 Ah Usable Energy</h3>
+          <p class="text-body-sm text-muted mb-4">
+            Chemistry, voltage, and depth of discharge for a 100 Ah battery are worked in the 100 Ah guide. This page uses those watt-hours and does not rebuild that chart.
+          </p>
+          <a href="/learn/how-long-will-a-100ah-battery-last/" class="btn-primary-outline text-xs py-3 px-6 inline-block">Open the 100 Ah Guide</a>
+        </CalculatorCard>
+      </div>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">Related Guides and Tools</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">Power Outage Battery Guide</h3>
+            <p class="text-body-sm text-muted mb-3">Critical-load triage for an outage. CPAP is named there as a priority load. The AirSense 10 currents live on this page.</p>
+            <a href="/learn/power-outage-battery-guide/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">Read Guide →</a>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">How to Calculate Battery Runtime</h3>
+            <p class="text-body-sm text-muted mb-3">Usable watt-hours, depth of discharge, and the efficiency term used on the AC example.</p>
+            <a href="/learn/how-to-calculate-battery-runtime/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">Read Guide →</a>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">Runtime Calculator</h3>
+            <p class="text-body-sm text-muted mb-3">Enter amp-hours, voltage, load watts, depth of discharge, and efficiency for a battery other than the 100 Ah examples.</p>
+            <a href="/tools/runtime-calculator/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">Open Calculator →</a>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">Energy Conversion Calculator</h3>
+            <p class="text-body-sm text-muted mb-3">Convert a table current at 12 V between amps, amp-hours, and watt-hours before you size the bank.</p>
+            <a href="/tools/energy-conversion-calculator/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">Open Calculator →</a>
+          </CalculatorCard>
+        </div>
+      </section>
+
+      <aside class="border border-hairline bg-surface-soft p-6">
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">Engineering Disclaimer</h2>
+        <p class="text-body-sm text-muted">{disclaimer} House-battery nights on this page are arithmetic from the cited currents and wattages plus the depth of discharge and, on the AC path only, the 90% efficiency example. They are not a ResMed runtime claim, and they are not a guarantee of a particular night's charge.</p>
+      </aside>
+
+      <FAQSection items={faqItems} />
+    </div>
+  </div>
+</Layout>
