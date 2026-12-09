@@ -214,9 +214,11 @@ export function parseCommitLog(text) {
 }
 
 /**
- * News editions publish on the date written in the page (`publishDate`).
- * `lastUpdated`, when later than the last content commit, wins over that commit.
- * `dateModified` is never earlier than `datePublished`. Neither value is the build clock.
+ * `record.published` is the first non-ignored commit that added the page (when it went live).
+ * A news `publishDate` is the edition date in the file, not a substitute for go-live.
+ * datePublished is the later of those two. `lastUpdated`, when later than the last
+ * content commit, wins over that commit. dateModified is never earlier than datePublished.
+ * Neither value is the build clock.
  * @param {{ published: string, modified: string }} record
  * @param {string} fileText
  * @returns {{ published: string, modified: string, raised: boolean }}
@@ -227,10 +229,27 @@ export function applyContentDates(record, fileText) {
   let published = record.published;
   let modified = record.modified;
   const gitModified = modified;
-  if (publish) published = dayToIso(publish);
+  if (publish && Date.parse(dayToIso(publish)) > Date.parse(published)) published = dayToIso(publish);
   if (updated && Date.parse(dayToIso(updated)) > Date.parse(modified)) modified = dayToIso(updated);
   if (Date.parse(modified) < Date.parse(published)) modified = published;
   return { published, modified, raised: modified !== gitModified };
+}
+
+/**
+ * Newest-first add commits. The first time a path appears is when the current
+ * file went live, including an add that later commits only reformatted.
+ * @param {readonly { sha: string, date: string, subject: string, files: string[] }[]} commits
+ * @returns {Map<string, string>}
+ */
+export function firstAddDates(commits) {
+  /** @type {Map<string, string>} */
+  const added = new Map();
+  for (const commit of commits) {
+    for (const file of commit.files) {
+      if (!added.has(file)) added.set(file, commit.date);
+    }
+  }
+  return added;
 }
 
 /**
@@ -238,9 +257,10 @@ export function applyContentDates(record, fileText) {
  * @param {readonly string[]} files repo-relative page paths
  * @param {ReadonlySet<string>} ignoredShas
  * @param {ReadonlyMap<string, string>} fileTexts
+ * @param {ReadonlyMap<string, string>} [addDates] file → go-live commit
  * @returns {Map<string, { published: string, modified: string }>}
  */
-export function pageDatesFromCommits(commits, files, ignoredShas, fileTexts) {
+export function pageDatesFromCommits(commits, files, ignoredShas, fileTexts, addDates = new Map()) {
   const wanted = new Set(files.map((file) => file.replaceAll('\\', '/')));
   /** @type {Map<string, { published: string, modified: string }>} */
   const byFile = new Map();
@@ -259,7 +279,10 @@ export function pageDatesFromCommits(commits, files, ignoredShas, fileTexts) {
   for (const [file, rec] of byFile) {
     const route = fileToRoute(file);
     if (!route) continue;
-    const dated = applyContentDates(rec, fileTexts.get(file) || '');
+    const dated = applyContentDates(
+      { published: addDates.get(file) || rec.published, modified: rec.modified },
+      fileTexts.get(file) || '',
+    );
     const existing = byRoute.get(route);
     if (!existing) {
       byRoute.set(route, { published: dated.published, modified: dated.modified });
@@ -358,8 +381,9 @@ function ignoredShasIn(cwd) {
 
 /**
  * Published and modified dates from full git history.
- * `[no-date]` commits and `src/data/date-ignore-commits.txt` are skipped, then
- * news `publishDate` / `lastUpdated` are applied. A shallow checkout is
+ * `[no-date]` commits and `src/data/date-ignore-commits.txt` are skipped.
+ * News datePublished is the later of the first live commit and `publishDate`.
+ * A shallow checkout is
  * unshallowed first. This is the local generator. The production build does
  * not call it: Cloudflare's shallow checkout must not be asked for dates.
  *
@@ -371,8 +395,10 @@ export function loadPageDateRecords(cwd = process.cwd(), run = runGit) {
   ensurePageHistory(cwd, run);
   const files = listAstroFiles(join(cwd, PAGE_ROOT)).map((file) => relative(cwd, file).split(sep).join('/'));
   let log = '';
+  let addLog = '';
   try {
     log = run(['log', '--format=%H%x09%cI%x09%s', '--name-only', '--', PAGE_ROOT], cwd);
+    addLog = run(['log', '--diff-filter=A', '--format=%H%x09%cI%x09%s', '--name-only', '--', PAGE_ROOT], cwd);
   } catch (error) {
     throw new Error(
       `sitemap lastmod: git history for ${PAGE_ROOT} is unavailable (${gitErrorText(error)}). Refusing to stamp sitemap URLs from HEAD or the build clock.`,
@@ -381,7 +407,13 @@ export function loadPageDateRecords(cwd = process.cwd(), run = runGit) {
   /** @type {Map<string, string>} */
   const fileTexts = new Map();
   for (const file of files) fileTexts.set(file, readFileSync(join(cwd, file), 'utf8'));
-  const byRoute = pageDatesFromCommits(parseCommitLog(log), files, ignoredShasIn(cwd), fileTexts);
+  const byRoute = pageDatesFromCommits(
+    parseCommitLog(log),
+    files,
+    ignoredShasIn(cwd),
+    fileTexts,
+    firstAddDates(parseCommitLog(addLog)),
+  );
   if (byRoute.size === 0) {
     throw new Error(`sitemap lastmod: git history for ${PAGE_ROOT} did not match any pages`);
   }

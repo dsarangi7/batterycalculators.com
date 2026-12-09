@@ -13,6 +13,7 @@ import {
   isIgnoredCommit,
   lastmodForUrl,
   loadCommittedPageDates,
+  firstAddDates,
   loadPageDateRecords,
   loadPageLastmods,
   pageDatesFromCommits,
@@ -86,14 +87,28 @@ test('committed dates match content history and skip non-content commits', () =>
   assert.ok(Date.parse(chart.modified) < Date.parse(chartHead));
 
   for (const route of [
+    '/news/battery-industry-weekly-2026-week-48/',
+    '/pt/news/battery-industry-weekly-2026-week-48/',
+    '/zh/news/battery-industry-weekly-2026-week-48/',
     '/news/battery-industry-weekly-2026-week-49/',
     '/pt/news/battery-industry-weekly-2026-week-49/',
     '/zh/news/battery-industry-weekly-2026-week-49/',
   ]) {
     const rec = committed.get(route);
-    assert.equal(rec.published, '2026-12-04T00:00:00.000Z', route);
+    assert.equal(rec.published.slice(0, 10), '2026-12-04', route);
+    assert.notEqual(rec.published, '2026-11-27T00:00:00.000Z', route);
     assert.ok(Date.parse(rec.modified) >= Date.parse(rec.published), route);
     assert.notEqual(rec.modified.slice(0, 10), '2026-12-09', route);
+    assert.notEqual(rec.published.slice(0, 10), '2026-12-09', route);
+  }
+
+  const zhRedirect = '2026-11-18T05:37:40.000Z';
+  for (const route of [
+    '/zh/tools/voltage-drop-calculator/',
+    '/zh/bess/',
+    '/zh/cpap-battery-backup-calculator/',
+  ]) {
+    assert.notEqual(committed.get(route).modified, zhRedirect, route);
   }
 });
 
@@ -124,6 +139,44 @@ test('ignores [no-date] commits and listed formatting SHAs', () => {
   );
   assert.equal(dates.get('/learn/lifepo4-soc-chart/').published, '2026-06-14T07:53:44.000Z');
   assert.equal(dates.get('/learn/lifepo4-soc-chart/').modified, '2026-06-14T07:53:44.000Z');
+});
+
+test('an ignored add commit still counts as when the page went live', () => {
+  const file = 'src/pages/news/battery-industry-weekly-2026-week-28.astro';
+  const commits = parseCommitLog([
+    'ed18cb3\t2026-11-20T04:16:18Z\tStop weekly news from repeating stories',
+    file,
+    '',
+    '09f5301\t2026-09-07T03:53:04Z\tfix: normalize canonical URLs and internal links',
+    file,
+  ].join('\n'));
+  const adds = firstAddDates(parseCommitLog([
+    '09f5301\t2026-09-07T03:53:04Z\tfix: normalize canonical URLs and internal links',
+    file,
+  ].join('\n')));
+  const dates = pageDatesFromCommits(
+    commits,
+    [file],
+    new Set(['09f5301']),
+    new Map([[file, 'const publishDate = "2026-08-08";\nconst lastUpdated = "2026-08-08";\n']]),
+    adds,
+  );
+  const rec = dates.get('/news/battery-industry-weekly-2026-week-28/');
+  assert.equal(rec.published, '2026-09-07T03:53:04.000Z');
+  assert.equal(rec.modified, '2026-11-20T04:16:18.000Z');
+});
+
+test('news datePublished is go-live when that is later than the edition date', () => {
+  const file = 'src/pages/news/battery-industry-weekly-2026-week-48.astro';
+  const dates = pageDatesFromCommits(
+    parseCommitLog([`abc1234\t2026-12-04T09:32:45Z\tAdd week 48`, file].join('\n')),
+    [file],
+    new Set(),
+    new Map([[file, 'const publishDate = "2026-11-27";\nconst lastUpdated = "2026-11-27";\n']]),
+  );
+  const rec = dates.get('/news/battery-industry-weekly-2026-week-48/');
+  assert.equal(rec.published, '2026-12-04T09:32:45.000Z');
+  assert.equal(rec.modified, '2026-12-04T09:32:45.000Z');
 });
 
 test('raises modification dates that would be earlier than the edition date', () => {
