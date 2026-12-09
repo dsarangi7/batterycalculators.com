@@ -8,10 +8,17 @@ import { fileToRoute } from '../src/seo/plan.mjs';
 import { collectPublishedPaths } from './collect-published-paths.mjs';
 import {
   assertDistinctLastmods,
+  assertManifestCovers,
   ensurePageHistory,
+  isIgnoredCommit,
   lastmodForUrl,
+  loadCommittedPageDates,
+  loadPageDateRecords,
   loadPageLastmods,
+  pageDatesFromCommits,
+  parseCommitLog,
   parseGitNameLog,
+  readIgnoredShas,
   routesFromPageFiles,
 } from './sitemap-lastmod.mjs';
 
@@ -55,26 +62,91 @@ test('looks up sitemap URLs with or without a trailing slash', () => {
   assert.equal(lastmodForUrl('not a url', routes), undefined);
 });
 
-test('every published page uses the last commit that touched its source file', () => {
-  const routes = loadPageLastmods();
-  const samples = [
-    'src/pages/index.astro',
-    'src/pages/learn/battery-c-rate-reference.astro',
-    'src/pages/zh/tools/runtime-calculator.astro',
-    'src/pages/pt/news/battery-industry-weekly-2026-week-29.astro',
-  ];
-  for (const file of samples) {
-    const route = fileToRoute(file);
-    const raw = execFileSync('git', ['log', '-1', '--format=%cI', '--', file], { encoding: 'utf8' }).trim();
-    assert.ok(route, file);
-    assert.ok(raw, file);
-    assert.equal(routes.get(route), new Date(raw).toISOString(), file);
+test('committed dates match content history and skip non-content commits', () => {
+  const fromGit = loadPageDateRecords();
+  const committed = loadCommittedPageDates();
+  assert.equal(committed.size, fromGit.size);
+  for (const [route, rec] of fromGit) {
+    assert.deepEqual(committed.get(route), rec, route);
   }
-
   for (const path of collectPublishedPaths()) {
-    assert.match(routes.get(path) ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, path);
+    const rec = committed.get(path);
+    assert.ok(rec, path);
+    assert.match(rec.modified, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.ok(Date.parse(rec.modified) >= Date.parse(rec.published), path);
   }
-  assert.ok(new Set(routes.values()).size > 1);
+  assert.ok(new Set([...committed.values()].map((rec) => rec.modified)).size > 1);
+
+  const chart = committed.get('/learn/lifepo4-soc-chart/');
+  const chartHead = new Date(
+    execFileSync('git', ['log', '-1', '--format=%cI', '--', 'src/pages/learn/lifepo4-soc-chart.astro'], { encoding: 'utf8' }).trim(),
+  ).toISOString();
+  assert.equal(chartHead, '2026-09-07T03:53:04.000Z');
+  assert.notEqual(chart.modified, chartHead);
+  assert.ok(Date.parse(chart.modified) < Date.parse(chartHead));
+
+  for (const route of [
+    '/news/battery-industry-weekly-2026-week-49/',
+    '/pt/news/battery-industry-weekly-2026-week-49/',
+    '/zh/news/battery-industry-weekly-2026-week-49/',
+  ]) {
+    const rec = committed.get(route);
+    assert.equal(rec.published, '2026-12-04T00:00:00.000Z', route);
+    assert.ok(Date.parse(rec.modified) >= Date.parse(rec.published), route);
+    assert.notEqual(rec.modified.slice(0, 10), '2026-12-09', route);
+  }
+});
+
+test('ignores [no-date] commits and listed formatting SHAs', () => {
+  const ignored = readIgnoredShas(`
+    # comment
+    09f53019c87541c4f5e6338cafe560d3321f1323
+  `);
+  assert.equal(isIgnoredCommit('deadbeef', 'Add dates [no-date]', ignored), true);
+  assert.equal(isIgnoredCommit('09f53019c87541c4f5e6338cafe560d3321f1323', 'fix: normalize canonical URLs', ignored), true);
+  assert.equal(isIgnoredCommit('ccccccc', 'Add the chart', ignored), false);
+
+  const log = [
+    'deadbeef\t2026-12-09T12:00:00Z\tAdd machine-readable dates [no-date]',
+    'src/pages/learn/lifepo4-soc-chart.astro',
+    '',
+    '09f53019c87541c4f5e6338cafe560d3321f1323\t2026-09-07T03:53:04Z\tfix: normalize canonical URLs and internal links',
+    'src/pages/learn/lifepo4-soc-chart.astro',
+    '',
+    'ccccccc\t2026-06-14T07:53:44Z\tAdd the LiFePO4 SOC chart',
+    'src/pages/learn/lifepo4-soc-chart.astro',
+  ].join('\n');
+  const dates = pageDatesFromCommits(
+    parseCommitLog(log),
+    ['src/pages/learn/lifepo4-soc-chart.astro'],
+    ignored,
+    new Map([['src/pages/learn/lifepo4-soc-chart.astro', '']]),
+  );
+  assert.equal(dates.get('/learn/lifepo4-soc-chart/').published, '2026-06-14T07:53:44.000Z');
+  assert.equal(dates.get('/learn/lifepo4-soc-chart/').modified, '2026-06-14T07:53:44.000Z');
+});
+
+test('raises modification dates that would be earlier than the edition date', () => {
+  const files = [
+    'src/pages/news/battery-industry-weekly-2026-week-49.astro',
+    'src/pages/pt/news/battery-industry-weekly-2026-week-49.astro',
+    'src/pages/zh/news/battery-industry-weekly-2026-week-49.astro',
+  ];
+  const log = [
+    'abc1234\t2026-12-01T00:00:00Z\tAdd week 49 early',
+    ...files,
+  ].join('\n');
+  const text = 'const publishDate = "2026-12-04";\nconst lastUpdated = "2026-12-04";\n';
+  const dates = pageDatesFromCommits(parseCommitLog(log), files, new Set(), new Map(files.map((file) => [file, text])));
+  for (const route of [
+    '/news/battery-industry-weekly-2026-week-49/',
+    '/pt/news/battery-industry-weekly-2026-week-49/',
+    '/zh/news/battery-industry-weekly-2026-week-49/',
+  ]) {
+    const rec = dates.get(route);
+    assert.equal(rec.published, '2026-12-04T00:00:00.000Z', route);
+    assert.equal(rec.modified, '2026-12-04T00:00:00.000Z', route);
+  }
 });
 
 test('npm run build checks lastmod before astro can write the sitemap', () => {
@@ -83,7 +155,8 @@ test('npm run build checks lastmod before astro can write the sitemap', () => {
   const guardAt = pkg.scripts.build.indexOf('node scripts/sitemap-lastmod.mjs');
   const astroAt = pkg.scripts.build.indexOf('astro build');
   assert.ok(guardAt !== -1 && astroAt !== -1 && guardAt < astroAt);
-  assert.match(config, /loadPageLastmods\(/);
+  assert.match(config, /loadCommittedPageDates\(/);
+  assert.equal(config.includes('loadPageLastmods('), false);
   assert.match(pkg.scripts.test, /sitemap-lastmod\.test\.mjs/);
 });
 
@@ -261,6 +334,45 @@ test('unshallows a depth-1 clone and refuses a fetch that cannot get history', (
     git(broken, ['remote', 'set-url', 'origin', 'file:///tmp/sitemap-lastmod-missing-origin']);
     assert.throws(() => loadPageLastmods(broken), /checkout is shallow and full git history/);
     assert.equal(git(broken, ['rev-parse', '--is-shallow-repository']).trim(), 'true');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a depth-1 checkout reads the committed manifest and does not unshallow', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sitemap-lastmod-manifest-'));
+  try {
+    const origin = join(root, 'origin');
+    mkdirSync(join(origin, 'src/pages'), { recursive: true });
+    mkdirSync(join(origin, 'src/data'), { recursive: true });
+    git(origin, ['init', '-b', 'main']);
+    commitPage(origin, 'index.astro', 'home', '2026-01-01T00:00:00Z');
+    commitPage(origin, 'learn/runtime.astro', 'learn', '2026-06-01T00:00:00Z');
+    writeFileSync(
+      join(origin, 'src/data/page-dates.json'),
+      `${JSON.stringify({
+        '/': { published: '2026-01-01T00:00:00.000Z', modified: '2026-01-01T00:00:00.000Z' },
+        '/learn/runtime/': { published: '2026-06-01T00:00:00.000Z', modified: '2026-06-01T00:00:00.000Z' },
+      }, null, 2)}\n`,
+    );
+    git(origin, ['add', 'src/data/page-dates.json']);
+    git(origin, ['commit', '-m', 'Add page dates [no-date]'], {
+      GIT_AUTHOR_DATE: '2026-12-09T00:00:00Z',
+      GIT_COMMITTER_DATE: '2026-12-09T00:00:00Z',
+    });
+
+    const shallow = join(root, 'shallow');
+    git(root, ['clone', '--depth', '1', '--single-branch', '--branch', 'main', `file://${origin}`, shallow]);
+    assert.equal(git(shallow, ['rev-parse', '--is-shallow-repository']).trim(), 'true');
+    const head = new Date(git(shallow, ['log', '-1', '--format=%cI']).trim()).toISOString();
+    assert.equal(head, '2026-12-09T00:00:00.000Z');
+
+    const dates = loadCommittedPageDates(shallow);
+    assertManifestCovers(collectPublishedPaths(join(shallow, 'src/pages')), dates);
+    assert.equal(dates.get('/').modified, '2026-01-01T00:00:00.000Z');
+    assert.equal(dates.get('/learn/runtime/').modified, '2026-06-01T00:00:00.000Z');
+    assert.notEqual(dates.get('/').modified, head);
+    assert.equal(git(shallow, ['rev-parse', '--is-shallow-repository']).trim(), 'true');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
