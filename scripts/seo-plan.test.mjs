@@ -88,6 +88,7 @@ test('published Chinese learn hub stays in Chinese', () => {
   const live = new Set(collectPublishedPaths());
   const zhGuides = [
     '/zh/learn/how-long-will-a-100ah-battery-last/',
+    '/zh/learn/how-long-will-a-battery-run-a-cpap/',
     '/zh/learn/how-long-will-a-battery-run-a-diesel-heater/',
     '/zh/learn/how-to-calculate-battery-runtime/',
     '/zh/learn/lead-acid-voltage-chart/',
@@ -220,46 +221,53 @@ test('redirect file stays within the Workers static rule limit', () => {
   assert.equal(rules.some((rule) => rule.startsWith('/zh/tools/runtime-calculator/ ')), false);
 });
 
-test('CPAP runtime guide is English-only and slash-canonical', () => {
+test('CPAP runtime guide is published in English, Portuguese, and Chinese with slash canonicals', () => {
   const live = new Set(collectPublishedPaths());
   const path = '/learn/how-long-will-a-battery-run-a-cpap/';
-  assert.equal(live.has(path), true);
-  assert.equal(live.has('/pt/learn/how-long-will-a-battery-run-a-cpap/'), false);
-  assert.equal(live.has('/zh/learn/how-long-will-a-battery-run-a-cpap/'), false);
-
-  assert.equal(plan({ hostname: 'batterycalculators.com', pathname: path }, live).action, 'asset');
-  assert.deepEqual(plan({ hostname: 'batterycalculators.com', pathname: path.slice(0, -1) }, live), {
-    action: 'redirect',
-    status: 301,
-    pathname: path,
-    search: '',
-  });
-  assert.equal(
-    plan({ hostname: 'batterycalculators.com', pathname: `${path}index` }, live).pathname,
-    path,
-  );
-  assert.equal(
-    plan({ hostname: 'batterycalculators.com', pathname: `${path}index.html` }, live).pathname,
-    path,
-  );
+  const pages = [path, `/pt${path}`, `/zh${path}`];
+  for (const page of pages) {
+    assert.equal(live.has(page), true, page);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: page }, live).action, 'asset', page);
+    assert.deepEqual(plan({ hostname: 'batterycalculators.com', pathname: page.slice(0, -1) }, live), {
+      action: 'redirect',
+      status: 301,
+      pathname: page,
+      search: '',
+    }, page);
+    assert.equal(
+      plan({ hostname: 'batterycalculators.com', pathname: `${page}index` }, live).pathname,
+      page,
+      page,
+    );
+    assert.equal(
+      plan({ hostname: 'batterycalculators.com', pathname: `${page}index.html` }, live).pathname,
+      page,
+      page,
+    );
+  }
 
   for (const locale of ['pt', 'zh']) {
     const twin = `/${locale}${path}`;
-    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).action, 'redirect', twin);
-    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).status, 301, twin);
-    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).pathname, path, twin);
-    assert.equal(hrefFor(path, locale, live), path, locale);
-    assert.equal(switcherHref(path, locale, live), `/${locale}/`, locale);
+    assert.equal(hrefFor(path, locale, live), twin, locale);
+    assert.equal(switcherHref(path, locale, live), twin, locale);
+    assert.equal(switcherHref(twin, 'en', live), path, locale);
   }
   assert.equal(hrefFor(path, 'en', live), path);
   assert.equal(switcherHref(path, 'en', live), path);
+  assert.equal(switcherHref(`/pt${path}`, 'zh', live), `/zh${path}`);
+  assert.equal(switcherHref(`/zh${path}`, 'pt', live), `/pt${path}`);
 
   const rules = redirectRules(live);
   assert.ok(rules.includes(`${path.slice(0, -1)} ${path} 301`));
   assert.ok(rules.includes(`${path}index ${path} 301`));
   assert.ok(rules.includes(`${path}index.html ${path} 301`));
-  assert.ok(rules.includes(`/pt${path} ${path} 301`));
-  assert.ok(rules.includes(`/zh${path} ${path} 301`));
+  for (const locale of ['pt', 'zh']) {
+    const twin = `/${locale}${path}`;
+    assert.equal(rules.includes(`${twin} ${path} 301`), false, twin);
+    assert.ok(rules.includes(`${twin.slice(0, -1)} ${twin} 301`), twin);
+    assert.ok(rules.includes(`${twin}index ${twin} 301`), twin);
+    assert.ok(rules.includes(`${twin}index.html ${twin} 301`), twin);
+  }
   assert.equal(rules.includes(`${path} /pt${path} 301`), false);
   assert.equal(rules.includes(`${path} /zh${path} 301`), false);
 });
