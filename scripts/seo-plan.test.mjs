@@ -264,9 +264,9 @@ test('CPAP runtime guide is English-only and slash-canonical', () => {
   assert.equal(rules.includes(`${path} /zh${path} 301`), false);
 });
 
-test('weeks 48 and 49 publish PT and ZH editions at trailing-slash URLs', () => {
+test('weeks 48, 49, and 50 publish PT and ZH editions at trailing-slash URLs', () => {
   const live = new Set(collectPublishedPaths());
-  for (const week of [48, 49]) {
+  for (const week of [48, 49, 50]) {
     const english = `/news/battery-industry-weekly-2026-week-${week}/`;
     assert.equal(live.has(english), true, english);
     assert.equal(plan({ hostname: 'batterycalculators.com', pathname: english }, live).action, 'asset');
