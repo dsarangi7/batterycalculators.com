@@ -294,6 +294,44 @@ test('weeks 48, 49, and 50 publish PT and ZH editions at trailing-slash URLs', (
   }
 });
 
+test('week 51 is English-only until PT and ZH translations exist', () => {
+  const live = new Set(collectPublishedPaths());
+  const path = '/news/battery-industry-weekly-2026-week-51/';
+  assert.equal(live.has(path), true);
+  assert.equal(live.has(`/pt${path}`), false);
+  assert.equal(live.has(`/zh${path}`), false);
+
+  assert.equal(plan({ hostname: 'batterycalculators.com', pathname: path }, live).action, 'asset');
+  assert.deepEqual(plan({ hostname: 'batterycalculators.com', pathname: path.slice(0, -1) }, live), {
+    action: 'redirect',
+    status: 301,
+    pathname: path,
+    search: '',
+  });
+  assert.equal(plan({ hostname: 'batterycalculators.com', pathname: `${path}index` }, live).pathname, path);
+  assert.equal(plan({ hostname: 'batterycalculators.com', pathname: `${path}index.html` }, live).pathname, path);
+
+  for (const locale of ['pt', 'zh']) {
+    const twin = `/${locale}${path}`;
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).action, 'redirect', twin);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).status, 301, twin);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: twin }, live).pathname, path, twin);
+    assert.equal(hrefFor(path, locale, live), path, locale);
+    assert.equal(switcherHref(path, locale, live), `/${locale}/`, locale);
+  }
+  assert.equal(hrefFor(path, 'en', live), path);
+  assert.equal(switcherHref(path, 'en', live), path);
+
+  const rules = redirectRules(live);
+  assert.ok(rules.includes(`${path.slice(0, -1)} ${path} 301`));
+  assert.ok(rules.includes(`${path}index ${path} 301`));
+  assert.ok(rules.includes(`${path}index.html ${path} 301`));
+  assert.ok(rules.includes(`/pt${path} ${path} 301`));
+  assert.ok(rules.includes(`/zh${path} ${path} 301`));
+  assert.equal(rules.includes(`${path} /pt${path} 301`), false);
+  assert.equal(rules.includes(`${path} /zh${path} 301`), false);
+});
+
 test('checked-in published paths match the page tree', () => {
   const committed = JSON.parse(readFileSync(new URL('../src/seo/published-paths.json', import.meta.url), 'utf8'));
   assert.deepEqual(committed, collectPublishedPaths());
