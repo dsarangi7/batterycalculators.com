@@ -292,9 +292,9 @@ const breadcrumbs = [
             <h3 class="text-title-lg text-primary uppercase tracking-wider">可持续性与可追溯性</h3>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <InputField id="sust-carbon-value" label="碳足迹数值" type="number" value="" placeholder="例如：68" min={0} step="any" />
-            <InputField id="sust-carbon-unit" label="碳足迹单位" type="select" options={carbonUnitOptions} value="kg CO2e/kWh" />
-            <InputField id="sust-carbon-method" label="LCA方法论标准" type="text" value="" placeholder="例如：ISO 14067" />
+            <InputField id="sust-carbon-value" label="碳足迹数值（后续规划）" type="number" value="" placeholder="例如：68" min={0} step="any" />
+            <InputField id="sust-carbon-unit" label="碳足迹单位（后续规划）" type="select" options={carbonUnitOptions} value="kg CO2e/kWh" />
+            <InputField id="sust-carbon-method" label="LCA方法论标准（后续规划）" type="text" value="" placeholder="例如：ISO 14067" />
             
             <InputField id="sust-recycled" label="已声明再生材料含量？" type="select" options={[{label: "未声明", value: ""}, {label: "是", value: "yes"}, {label: "否", value: "no"}]} value="" />
             <InputField id="sust-critical-materials" label="已声明关键材料？" type="select" options={[{label: "未声明", value: ""}, {label: "是", value: "yes"}, {label: "否", value: "no"}]} value="" />
@@ -319,7 +319,7 @@ const breadcrumbs = [
               { id: "doc-safety-manual", label: "操作安全手册已发布" },
               { id: "doc-transport", label: "UN 38.3运输安全认证已归档" },
               { id: "doc-bms", label: "BMS固件通信协议/遥测导出已映射" },
-              { id: "doc-carbon-decl", label: "产品碳足迹（PCF）声明已认证" },
+              { id: "doc-carbon-decl", label: "产品碳足迹（PCF）声明已备妥（后续规划）" },
               { id: "doc-material", label: "详细材料组成与关键原材料清单" },
               { id: "doc-recycling", label: "报废回收和处理说明" }
             ].map(doc => (
@@ -819,8 +819,8 @@ const breadcrumbs = [
             <li><strong>电池身份（20%）：</strong>涵盖11个主要标签，包括化学类型、国家、电压、容量和序列号。</li>
             <li><strong>性能与耐久性（25%）：</strong>评估9个寿命评级，如当前循环次数、效率和温度限制。</li>
             <li><strong>运行生命周期（20%）：</strong>评估9个记录字段，包括C倍率、平均温度和安全事故。</li>
-            <li><strong>可持续性与可追溯性（25%）：</strong>分析8个ESG指标，包括碳排放值、再生材料含量和材料声明。</li>
-            <li><strong>文档清单（10%）：</strong>评估8份关键手册、合规报告和认证的存在情况。</li>
+            <li><strong>可持续性与可追溯性（25%）：</strong>对5个规划字段评分：再生材料含量、关键原材料、供应商可追溯性、回收说明和梯次利用适用性。</li>
+            <li><strong>文档清单（10%）：</strong>评估7项文档检查。碳足迹数据和声明是可选规划信息，不影响2027年2月启动阶段的评分、等级或审核状态。</li>
           </ul>
         </div>
         <div class="bg-surface-soft border border-hairline p-6">
@@ -1227,7 +1227,7 @@ const breadcrumbs = [
           lifecycleStage: stage,
           missingCriticalFields: missingFields,
           warnings: warningsListArray
-        });
+        }, 'zh');
         recs.forEach(rec => {
           const li = document.createElement('li');
           li.textContent = rec;
@@ -1357,8 +1357,9 @@ const breadcrumbs = [
         const docEl = document.getElementById(`print-doc-${i}`);
         if (docEl) {
           const isChecked = docs[i - 1].checked;
-          docEl.textContent = `${docNames[i - 1]}：${isChecked ? '✓ 已有' : '✗ 缺失'}`;
-          docEl.className = isChecked ? 'text-green-700' : 'text-red-700';
+          const laterPlanningItem = i === 6 && !isChecked;
+          docEl.textContent = `${docNames[i - 1]}：${isChecked ? '✓ 已有' : (laterPlanningItem ? '后续规划' : '✗ 缺失')}`;
+          docEl.className = isChecked ? 'text-green-700' : (laterPlanningItem ? 'text-gray-500' : 'text-red-700');
         }
       }
 
@@ -1393,7 +1394,7 @@ const breadcrumbs = [
           lifecycleStage: stage,
           missingCriticalFields: missingFields,
           warnings: warningsListArray
-        });
+        }, 'zh');
         recs.forEach(rec => {
           const li = document.createElement('li');
           li.textContent = rec;
