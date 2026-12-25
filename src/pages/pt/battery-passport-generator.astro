@@ -284,9 +284,9 @@ const breadcrumbs = [
             <h3 class="text-title-lg text-primary uppercase tracking-wider">Sustentabilidade e Rastreabilidade</h3>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <InputField id="sust-carbon-value" label="Valor da Pegada de Carbono" type="number" value="" placeholder="ex: 68" min={0} step="any" />
-            <InputField id="sust-carbon-unit" label="Unidade da Pegada de Carbono" type="select" options={carbonUnitOptions} value="kg CO2e/kWh" />
-            <InputField id="sust-carbon-method" label="Padrão de Metodologia ACV" type="text" value="" placeholder="ex: ISO 14067" />
+            <InputField id="sust-carbon-value" label="Valor da Pegada de Carbono (planeje para depois)" type="number" value="" placeholder="ex: 68" min={0} step="any" />
+            <InputField id="sust-carbon-unit" label="Unidade da Pegada de Carbono (planeje para depois)" type="select" options={carbonUnitOptions} value="kg CO2e/kWh" />
+            <InputField id="sust-carbon-method" label="Padrão de Metodologia ACV (planeje para depois)" type="text" value="" placeholder="ex: ISO 14067" />
             <InputField id="sust-recycled" label="Conteúdo Reciclado Declarado?" type="select" options={[{label: "Não Declarado", value: ""}, {label: "Sim", value: "yes"}, {label: "Não", value: "no"}]} value="" />
             <InputField id="sust-critical-materials" label="Materiais Críticos Declarados?" type="select" options={[{label: "Não Declarado", value: ""}, {label: "Sim", value: "yes"}, {label: "Não", value: "no"}]} value="" />
             <InputField id="sust-traceability" label="Rastreabilidade do Fornecedor Disponível?" type="select" options={[{label: "Não Declarado", value: ""}, {label: "Sim", value: "yes"}, {label: "Não", value: "no"}]} value="" />
@@ -308,7 +308,7 @@ const breadcrumbs = [
               { id: "doc-safety-manual", label: "Manual de segurança do operador publicado" },
               { id: "doc-transport", label: "Certificação de segurança de transporte UN 38.3 arquivada" },
               { id: "doc-bms", label: "Protocolo de comunicação BMS / exportação de telemetria mapeado" },
-              { id: "doc-carbon-decl", label: "Declaração de Pegada de Carbono do Produto (PCF) certificada" },
+              { id: "doc-carbon-decl", label: "Declaração de Pegada de Carbono do Produto (PCF) disponível (planeje para depois)" },
               { id: "doc-material", label: "Composição detalhada de materiais e inventário de matérias-primas críticas" },
               { id: "doc-recycling", label: "Instruções de reciclagem e processamento no fim da vida" }
             ].map(doc => (
@@ -687,8 +687,8 @@ const breadcrumbs = [
             <li><strong>Identidade da Bateria (20%):</strong> Cobre 11 tags principais incluindo química, país, tensão, capacidade e códigos de série.</li>
             <li><strong>Desempenho e Durabilidade (25%):</strong> Avalia 9 classificações de vida útil como contagem de ciclos atual, eficiência e limites de temperatura.</li>
             <li><strong>Ciclo de Vida Operacional (20%):</strong> Avalia 9 campos de registro incluindo C-rate, temperatura média e incidentes de segurança.</li>
-            <li><strong>Sustentabilidade e Rastreabilidade (25%):</strong> Analisa 8 métricas ESG incluindo valor de emissão de carbono, conteúdo reciclado e declaração de materiais.</li>
-            <li><strong>Checklist de Documentação (10%):</strong> Avalia a presença de 8 manuais principais, relatórios de conformidade e certificações.</li>
+            <li><strong>Sustentabilidade e Rastreabilidade (25%):</strong> Pontua 5 campos de planejamento: conteúdo reciclado, materiais críticos, rastreabilidade de fornecedores, instruções de reciclagem e adequação à segunda vida.</li>
+            <li><strong>Checklist de Documentação (10%):</strong> Avalia 7 itens de documentação. Os dados e a declaração de pegada de carbono são opcionais para planejamento e não afetam a pontuação, o nível ou o status de revisão do lançamento de fevereiro de 2027.</li>
           </ul>
         </div>
         <div class="bg-surface-soft border border-hairline p-6">
@@ -1075,7 +1075,7 @@ const breadcrumbs = [
           lifecycleStage: stage,
           missingCriticalFields: missingFields,
           warnings: warningsListArray
-        });
+        }, 'pt');
         recs.forEach(rec => {
           const li = document.createElement('li');
           li.textContent = rec;
@@ -1211,8 +1211,9 @@ const breadcrumbs = [
         const docEl = document.getElementById(`print-doc-${i}`);
         if (docEl) {
           const isChecked = docs[i - 1].checked;
-          docEl.textContent = `${docNames[i - 1]}: ${isChecked ? '✓ Disponível' : '✗ Ausente'}`;
-          docEl.className = isChecked ? 'text-green-700' : 'text-red-700';
+          const laterPlanningItem = i === 6 && !isChecked;
+          docEl.textContent = `${docNames[i - 1]}: ${isChecked ? '✓ Disponível' : (laterPlanningItem ? 'Planeje para depois' : '✗ Ausente')}`;
+          docEl.className = isChecked ? 'text-green-700' : (laterPlanningItem ? 'text-gray-500' : 'text-red-700');
         }
       }
 
@@ -1249,7 +1250,7 @@ const breadcrumbs = [
           lifecycleStage: stage,
           missingCriticalFields: missingFields,
           warnings: warningsListArray
-        });
+        }, 'pt');
         recs.forEach(rec => {
           const li = document.createElement('li');
           li.textContent = rec;

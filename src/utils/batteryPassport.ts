@@ -188,22 +188,21 @@ export function calculateDataCompleteness(input: BatteryPassportInput): number {
   if (isFilled(input.lifecycle.maintenanceStatus)) lifecycleFilled++;
   const lifecycleScore = (lifecycleFilled / 9) * 20;
 
-  // D. Sustainability and Traceability (25% weight, 8 fields)
+  // D. Sustainability and Traceability (25% weight, 5 scored fields)
+  // Carbon data remain collectable, but are not scored for February 2027
+  // passport launch planning (Commission guidance v5, data points 17–18).
   let sustainabilityFilled = 0;
-  if (isNumberValid(input.sustainability.carbonFootprint, false)) sustainabilityFilled++;
-  if (isFilled(input.sustainability.carbonFootprintUnit)) sustainabilityFilled++;
-  if (isFilled(input.sustainability.carbonFootprintMethod)) sustainabilityFilled++;
   if (input.sustainability.recycledContentAvailable !== null && input.sustainability.recycledContentAvailable !== undefined) sustainabilityFilled++;
   if (input.sustainability.criticalMaterialsDeclared !== null && input.sustainability.criticalMaterialsDeclared !== undefined) sustainabilityFilled++;
   if (input.sustainability.supplierTraceability !== null && input.sustainability.supplierTraceability !== undefined) sustainabilityFilled++;
   if (input.sustainability.recyclingInstructionsAvailable !== null && input.sustainability.recyclingInstructionsAvailable !== undefined) sustainabilityFilled++;
   if (isFilled(input.sustainability.secondLifeSuitability)) sustainabilityFilled++;
-  const sustainabilityScore = (sustainabilityFilled / 8) * 25;
+  const sustainabilityScore = (sustainabilityFilled / 5) * 25;
 
-  // E. Documentation Checklist (10% weight, 8 fields)
+  // E. Documentation Checklist (10% weight, 7 scored fields)
   const docFields: (keyof DocumentationChecklist)[] = [
     'technicalDatasheet', 'declarationOfConformity', 'safetyManual', 'transportCertification',
-    'bmsDataExport', 'carbonFootprintDeclaration', 'materialCompositionDeclaration', 'endOfLifeInstructions'
+    'bmsDataExport', 'materialCompositionDeclaration', 'endOfLifeInstructions'
   ];
   let docChecked = 0;
   docFields.forEach(f => {
@@ -283,13 +282,6 @@ export function generateMissingFieldsList(input: BatteryPassportInput): string[]
     missing.push('Current Cycle Count');
   }
   
-  // carbon footprint value or method
-  const hasCarbonFootprint = isNumberValid(input.sustainability.carbonFootprint, false);
-  const hasCarbonMethod = isFilled(input.sustainability.carbonFootprintMethod);
-  if (!hasCarbonFootprint && !hasCarbonMethod) {
-    missing.push('Carbon Footprint (Value or Methodology)');
-  }
-
   if (input.sustainability.supplierTraceability !== true) {
     missing.push('Supplier Traceability Declaration');
   }
@@ -317,7 +309,6 @@ export function calculateComplianceReadiness(
 
   // Identify if any missing critical field belongs to sustainability or documentation
   const hasSustainabilityOrDocCriticalMissing = missingCritical.some(field =>
-    field.includes('Carbon Footprint') ||
     field.includes('Supplier Traceability') ||
     field.includes('Material Composition') ||
     field.includes('Recycling & End-of-Life')
@@ -380,18 +371,31 @@ export function generateMissingFieldWarnings(input: BatteryPassportInput): strin
  */
 export function generateRecommendations(
   input: BatteryPassportInput,
-  output: Omit<BatteryPassportOutput, 'recommendations'>
+  output: Omit<BatteryPassportOutput, 'recommendations'>,
+  locale: 'en' | 'pt' | 'zh' = 'en'
 ): string[] {
   const recommendations: string[] = [];
 
   // Compliance readiness specific recommendations
   if (output.complianceReadiness === 'Low') {
-    recommendations.push('Establish a supply chain carbon footprint methodology compliant with EU standards or ISO 14067.');
     recommendations.push('Work with upstream cell/material suppliers to acquire audited supplier traceability declarations.');
   }
 
   if (output.complianceReadiness === 'Medium') {
     recommendations.push('Complete the documentation checklist by compile technical datasheets and conformity certificates.');
+  }
+
+  // Article 7 follows separate timelines. Missing carbon data are a later
+  // planning item, not a launch blocker. This is not a legal compliance check.
+  if (!isNumberValid(input.sustainability.carbonFootprint, false)
+    || !isFilled(input.sustainability.carbonFootprintMethod)
+    || input.documentation.carbonFootprintDeclaration !== true) {
+    const later = {
+      en: 'Plan for later: collect carbon footprint data and documentation according to the separate Article 7 timelines for your battery category.',
+      pt: 'Planeje para depois: reúna dados e documentos de pegada de carbono conforme os prazos específicos do Artigo 7 para sua categoria de bateria.',
+      zh: '后续规划：根据电池类别，按第7条的单独时间表收集碳足迹数据和文件。'
+    };
+    recommendations.push(later[locale]);
   }
 
   // Health and degradation recommendations

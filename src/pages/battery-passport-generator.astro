@@ -295,9 +295,9 @@ const breadcrumbs = [
             <h3 class="text-title-lg text-primary uppercase tracking-wider">Sustainability &amp; Traceability</h3>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <InputField id="sust-carbon-value" label="Carbon Footprint Value" type="number" value="" placeholder="e.g. 68" min={0} step="any" />
-            <InputField id="sust-carbon-unit" label="Carbon Footprint Unit" type="select" options={carbonUnitOptions} value="kg CO2e/kWh" />
-            <InputField id="sust-carbon-method" label="LCA Methodology Standard" type="text" value="" placeholder="e.g. ISO 14067" />
+            <InputField id="sust-carbon-value" label="Carbon Footprint Value (plan for later)" type="number" value="" placeholder="e.g. 68" min={0} step="any" />
+            <InputField id="sust-carbon-unit" label="Carbon Footprint Unit (plan for later)" type="select" options={carbonUnitOptions} value="kg CO2e/kWh" />
+            <InputField id="sust-carbon-method" label="LCA Methodology Standard (plan for later)" type="text" value="" placeholder="e.g. ISO 14067" />
             
             <InputField id="sust-recycled" label="Recycled Content Declared?" type="select" options={[{label: "Undeclared", value: ""}, {label: "Yes", value: "yes"}, {label: "No", value: "no"}]} value="" />
             <InputField id="sust-critical-materials" label="Critical Materials Declared?" type="select" options={[{label: "Undeclared", value: ""}, {label: "Yes", value: "yes"}, {label: "No", value: "no"}]} value="" />
@@ -322,7 +322,7 @@ const breadcrumbs = [
               { id: "doc-safety-manual", label: "Operator safety manual published" },
               { id: "doc-transport", label: "UN 38.3 transport safety certification filed" },
               { id: "doc-bms", label: "BMS firmware communication protocol / telemetry export mapped" },
-              { id: "doc-carbon-decl", label: "Product Carbon Footprint (PCF) declaration certified" },
+              { id: "doc-carbon-decl", label: "Product Carbon Footprint (PCF) declaration available (plan for later)" },
               { id: "doc-material", label: "Detailed material composition & critical raw materials inventory" },
               { id: "doc-recycling", label: "End-of-life recycling and processing instructions" }
             ].map(doc => (
@@ -842,8 +842,8 @@ const breadcrumbs = [
             <li><strong>Battery Identity (20%):</strong> Covers 11 primary tags including chemistry, country, voltage, capacity, and serial codes.</li>
             <li><strong>Performance &amp; Durability (25%):</strong> Evaluates 9 lifetime ratings such as current cycle counts, efficiency, and temperature limits.</li>
             <li><strong>Operational Lifecycle (20%):</strong> Assesses 9 logging fields including C-rate, temperature average, and safety incidents.</li>
-            <li><strong>Sustainability &amp; Traceability (25%):</strong> Analyzes 8 ESG metrics including carbon output value, recycled content, and materials declaration.</li>
-            <li><strong>Documentation Checklist (10%):</strong> Evaluates the presence of 8 key manuals, compliance reports, and certifications.</li>
+            <li><strong>Sustainability &amp; Traceability (25%):</strong> Scores 5 planning fields: recycled content, critical materials, supplier traceability, recycling instructions and second-life suitability.</li>
+            <li><strong>Documentation Checklist (10%):</strong> Evaluates 7 documentation checks. Carbon footprint data and declaration are optional planning inputs and do not affect the February 2027 launch score, tier or review status.</li>
           </ul>
         </div>
         <div class="bg-surface-soft border border-hairline p-6">
@@ -1409,8 +1409,9 @@ const breadcrumbs = [
         const docEl = document.getElementById(`print-doc-${i}`);
         if (docEl) {
           const isChecked = docs[i - 1].checked;
-          docEl.textContent = `${docNames[i - 1]}: ${isChecked ? '✓ Available' : '✗ Missing'}`;
-          docEl.className = isChecked ? 'text-green-700' : 'text-red-700';
+          const laterPlanningItem = i === 6 && !isChecked;
+          docEl.textContent = `${docNames[i - 1]}: ${isChecked ? '✓ Available' : (laterPlanningItem ? 'Plan for later' : '✗ Missing')}`;
+          docEl.className = isChecked ? 'text-green-700' : (laterPlanningItem ? 'text-gray-500' : 'text-red-700');
         }
       }
 
