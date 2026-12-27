@@ -21,6 +21,11 @@ export interface Props {
   schemaUrl?: string;
   faqItems?: FAQItem[];
   breadcrumbs?: BreadcrumbItem[];
+  articleKind?: 'NewsArticle' | 'Article';
+  datePublished?: string;
+  dateModified?: string;
+  inLanguage?: string;
+  publisherName?: string;
 }
 
 const {
@@ -35,6 +40,11 @@ const {
   schemaUrl,
   faqItems = [],
   breadcrumbs = [],
+  articleKind,
+  datePublished,
+  dateModified,
+  inLanguage,
+  publisherName = 'Battery Calculators',
 } = Astro.props;
 
 const siteUrl = 'https://batterycalculators.com';
@@ -61,8 +71,40 @@ let schemaData: Record<string, unknown> = {};
 let faqSchemaData: Record<string, unknown> | null = null;
 let breadcrumbSchemaData: Record<string, unknown> | null = null;
 
-if (schema === 'website') {
+const withModified = (data: Record<string, unknown>): Record<string, unknown> =>
+  dateModified ? { ...data, dateModified } : data;
+
+const organization = {
+  '@type': 'Organization',
+  name: publisherName,
+  url: toPreferredUrl(siteUrl),
+};
+const publisher = {
+  ...organization,
+  logo: {
+    '@type': 'ImageObject',
+    url: `${siteUrl}/logo.png`,
+  },
+};
+
+if ((articleKind === 'NewsArticle' || articleKind === 'Article') && datePublished && dateModified) {
   schemaData = {
+    '@context': 'https://schema.org',
+    '@type': articleKind,
+    headline: (schemaName || title).split('|')[0].trim(),
+    description: schemaDescription || description,
+    datePublished,
+    dateModified,
+    inLanguage: inLanguage || 'en',
+    author: organization,
+    publisher,
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': currentUrl,
+    },
+  };
+} else if (schema === 'website') {
+  schemaData = withModified({
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: schemaName || 'Battery Calculators',
@@ -73,9 +115,9 @@ if (schema === 'website') {
       target: toPreferredUrl(`${siteUrl}/tools?q={search_term_string}`),
       'query-input': 'required name=search_term_string',
     },
-  };
+  });
 } else if (schema === 'webApplication') {
-  schemaData = {
+  schemaData = withModified({
     '@context': 'https://schema.org',
     '@type': 'WebApplication',
     name: schemaName || title.split('|')[0].trim(),
@@ -88,14 +130,23 @@ if (schema === 'website') {
       price: '0',
       priceCurrency: 'USD',
     },
-  };
+  });
 } else if (schema === 'collectionPage') {
-  schemaData = {
+  schemaData = withModified({
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
     name: schemaName || title.split('|')[0].trim(),
     description: schemaDescription || description,
     url: toPreferredUrl(schemaUrl || currentUrl),
+  });
+} else if (dateModified) {
+  schemaData = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: schemaName || title.split('|')[0].trim(),
+    description: schemaDescription || description,
+    url: toPreferredUrl(schemaUrl || currentUrl),
+    dateModified,
   };
 }
 
@@ -139,6 +190,8 @@ if (faqItems.length > 0) {
 <meta property="og:title" content={title} />
 <meta property="og:description" content={description} />
 <meta property="og:type" content={ogType} />
+{articleKind && datePublished && <meta property="article:published_time" content={datePublished} />}
+{articleKind && dateModified && <meta property="article:modified_time" content={dateModified} />}
 <meta property="og:url" content={currentUrl} />
 <meta property="og:image" content={imageUrl} />
 <meta property="og:site_name" content="Battery Calculators" />

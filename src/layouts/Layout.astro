@@ -3,9 +3,11 @@ import '../styles/global.css';
 import Header from '../components/Header.astro';
 import HeadSEO from '../components/HeadSEO.astro';
 import Analytics from '../components/Analytics.astro';
-import { t, type Locale, getLocalePrefix } from '../utils/i18n';
+import ArticleDates from '../components/ArticleDates.astro';
+import { t, type Locale, getLocalePrefix, getLocaleFromPath } from '../utils/i18n';
 import { hrefFor, publishedPaths } from '../utils/published-routes';
 import { localePath } from '../seo/plan.mjs';
+import { articleKindFor, inLanguageFor, pageDatesFor } from '../utils/page-dates';
 
 interface Props {
   title?: string;
@@ -40,6 +42,9 @@ const {
 } = Astro.props;
 
 const currentPath = Astro.url.pathname;
+const pathLocale = getLocaleFromPath(currentPath);
+const pageDates = pageDatesFor(currentPath);
+const articleKind = articleKindFor(currentPath);
 const prefix = getLocalePrefix(lang);
 const published = publishedPaths();
 const learnHref = (slug = '') => hrefFor(slug ? `/learn/${slug}/` : '/learn/', lang);
@@ -102,7 +107,7 @@ const xDefaultPath = published.has(localePath(currentPath, 'en'))
       title={title}
       description={description}
       canonical={canonical}
-      ogType={ogType}
+      ogType={articleKind ? 'article' : ogType}
       ogImage={ogImage}
       schema={schema}
       schemaName={schemaName}
@@ -110,6 +115,11 @@ const xDefaultPath = published.has(localePath(currentPath, 'en'))
       schemaUrl={schemaUrl}
       faqItems={faqItems}
       breadcrumbs={breadcrumbs}
+      articleKind={articleKind ?? undefined}
+      datePublished={pageDates?.published}
+      dateModified={pageDates?.modified}
+      inLanguage={inLanguageFor(pathLocale)}
+      publisherName={t('site.name', pathLocale)}
     />
 
     {noindex && <meta name="robots" content="noindex, nofollow" />}
@@ -137,6 +147,11 @@ const xDefaultPath = published.has(localePath(currentPath, 'en'))
 
     <!-- Main Content Area -->
     <main class="flex-grow w-full max-w-7xl mx-auto px-4 md:px-8 pt-6 pb-8 md:pt-8 md:pb-16">
+      {articleKind && pageDates && (
+        <div class="max-w-3xl mx-auto">
+          <ArticleDates published={pageDates.published} modified={pageDates.modified} lang={pathLocale} />
+        </div>
+      )}
       <slot />
     </main>
 

@@ -7,14 +7,16 @@ import tailwind from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
 import cloudflare from '@astrojs/cloudflare';
 import { collectPublishedPaths } from './scripts/collect-published-paths.mjs';
-import { lastmodForUrl, loadPageLastmods } from './scripts/sitemap-lastmod.mjs';
+import { assertManifestCovers, lastmodForUrl, loadCommittedPageDates } from './scripts/sitemap-lastmod.mjs';
 import { redirectRules } from './src/seo/plan.mjs';
 
-// Per-URL dates for @astrojs/sitemap serialize(). loadPageLastmods() fetches
-// full git history when this checkout is shallow, then refuses a single
-// lastmod, so `astro build` cannot publish a sitemap stamped with HEAD.
-// The integration then stamps sitemap-index.xml with the newest of those dates.
-const pageLastmods = loadPageLastmods();
+// Per-URL dates come from the committed manifest (src/data/page-dates.json),
+// generated from full git history with non-content commits ignored. The build
+// does not read git, so a depth-1 Cloudflare checkout cannot stamp every URL
+// with HEAD or the build clock. A missing entry fails the build.
+const pageDates = loadCommittedPageDates();
+assertManifestCovers(collectPublishedPaths(), pageDates);
+const pageLastmods = new Map([...pageDates].map(([route, rec]) => [route, rec.modified]));
 
 /** @param {string} page */
 function isUtilityOrErrorUrl(page) {

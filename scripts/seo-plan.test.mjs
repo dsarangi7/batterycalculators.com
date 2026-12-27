@@ -272,6 +272,36 @@ test('CPAP runtime guide is published in English, Portuguese, and Chinese with s
   assert.equal(rules.includes(`${path} /zh${path} 301`), false);
 });
 
+test('weeks 48, 49, 50, and 51 publish PT and ZH editions at trailing-slash URLs', () => {
+  const live = new Set(collectPublishedPaths());
+  for (const week of [48, 49, 50, 51]) {
+    const english = `/news/battery-industry-weekly-2026-week-${week}/`;
+    assert.equal(live.has(english), true, english);
+    assert.equal(plan({ hostname: 'batterycalculators.com', pathname: english }, live).action, 'asset');
+    for (const locale of ['pt', 'zh']) {
+      const path = `/${locale}${english}`;
+      assert.equal(live.has(path), true, path);
+      assert.equal(plan({ hostname: 'batterycalculators.com', pathname: path }, live).action, 'asset', path);
+      assert.deepEqual(plan({ hostname: 'batterycalculators.com', pathname: path.slice(0, -1) }, live), {
+        action: 'redirect',
+        status: 301,
+        pathname: path,
+        search: '',
+      }, path);
+      assert.equal(plan({ hostname: 'batterycalculators.com', pathname: `${path}index` }, live).pathname, path);
+      assert.equal(plan({ hostname: 'batterycalculators.com', pathname: `${path}index.html` }, live).pathname, path);
+      assert.equal(hrefFor(english, locale, live), path, locale);
+      assert.equal(switcherHref(english, locale, live), path, locale);
+      assert.equal(switcherHref(path, 'en', live), english, locale);
+    }
+    const rules = redirectRules(live);
+    assert.equal(rules.includes(`/pt${english} ${english} 301`), false);
+    assert.equal(rules.includes(`/zh${english} ${english} 301`), false);
+    assert.ok(rules.includes(`/pt${english.slice(0, -1)} /pt${english} 301`));
+    assert.ok(rules.includes(`/zh${english.slice(0, -1)} /zh${english} 301`));
+  }
+});
+
 test('checked-in published paths match the page tree', () => {
   const committed = JSON.parse(readFileSync(new URL('../src/seo/published-paths.json', import.meta.url), 'utf8'));
   assert.deepEqual(committed, collectPublishedPaths());
