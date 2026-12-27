@@ -1,0 +1,556 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import CalculatorCard from '../../../components/CalculatorCard.astro';
+import FormulaBox from '../../../components/FormulaBox.astro';
+import FAQSection from '../../../components/FAQSection.astro';
+import Breadcrumb from '../../../components/Breadcrumb.astro';
+
+/**
+ * Figures below are transcribed from three ResMed PDFs (read 2026-12-01).
+ * Do not replace a current, watt, or amp-hour with a forum estimate.
+ *
+ * 1. ResMed Battery Guide, 198103/7 2018-08
+ *    https://document.resmed.com/en-us/documents/articles/198103_battery-guide_glo_eng.pdf
+ *    Converter Battery Tables → Air10 series. Current is "Current draw @ 12 V DC".
+ *    The Ah column is the published deep-cycle size for 8 hours and includes a 50% safety margin.
+ * 2. Air10 DC/DC Converter 90W User Guide, model no. 370003
+ *    https://document.resmed.com/documents/products/accessory/air-10-s9-90w-dc-converter/user-guide/air10-s9-dc-converter-90w_user-guide_glo_mul.pdf
+ * 3. AirSense 10 device with humidifier, user guide, American English
+ *    https://document.resmed.com/en-us/documents/products/machine/airsense-series/user-guide/airsense-10-device-with-humidifier_user-guide_amer_eng.pdf
+ *    90W power supply unit: typical 53W (57VA), peak 104W (108VA).
+ */
+
+const n2 = (value: number) => value.toFixed(2);
+
+const LFP_USABLE_AH = 100 * 0.8;
+const LFP_USABLE_WH = 100 * 12.8 * 0.8;
+const AGM_USABLE_AH = 100 * 0.5;
+const AGM_USABLE_WH = 100 * 12.8 * 0.5;
+const NIGHT_H = 8;
+const INVERTER_ETA = 0.9;
+const AC_TYPICAL_W = 53;
+const AC_PEAK_W = 104;
+
+type PressureRow = { cm: number; ah: number; amps: number };
+type Setup = { id: string; label: string; rows: PressureRow[] };
+
+const airsense10: Setup[] = [
+  {
+    id: 'slimline',
+    label: 'SlimLine 管路',
+    rows: [
+      { cm: 6, ah: 9, amps: 0.7 },
+      { cm: 8, ah: 10, amps: 0.79 },
+      { cm: 10, ah: 12, amps: 0.93 },
+      { cm: 12, ah: 13, amps: 1.06 },
+      { cm: 16, ah: 15, amps: 1.23 },
+      { cm: 20, ah: 20, amps: 1.66 },
+    ],
+  },
+  {
+    id: 'slimline-h4',
+    label: 'SlimLine 管路，加湿器（@ 4）',
+    rows: [
+      { cm: 6, ah: 21, amps: 1.73 },
+      { cm: 8, ah: 24, amps: 2.0 },
+      { cm: 10, ah: 28, amps: 2.3 },
+      { cm: 12, ah: 32, amps: 2.61 },
+      { cm: 16, ah: 40, amps: 3.33 },
+      { cm: 20, ah: 51, amps: 4.19 },
+    ],
+  },
+  {
+    id: 'slimline-h8',
+    label: 'SlimLine 管路，加湿器（@ 8）',
+    rows: [
+      { cm: 6, ah: 42, amps: 3.44 },
+      { cm: 8, ah: 42, amps: 3.49 },
+      { cm: 10, ah: 44, amps: 3.66 },
+      { cm: 12, ah: 47, amps: 3.86 },
+      { cm: 16, ah: 51, amps: 4.18 },
+      { cm: 20, ah: 56, amps: 4.59 },
+    ],
+  },
+  {
+    id: 'climateline-30',
+    label: 'ClimateLineAir (@ 30°C)',
+    rows: [
+      { cm: 6, ah: 13, amps: 1.06 },
+      { cm: 8, ah: 15, amps: 1.2 },
+      { cm: 10, ah: 19, amps: 1.52 },
+      { cm: 12, ah: 24, amps: 1.96 },
+      { cm: 16, ah: 33, amps: 2.68 },
+      { cm: 20, ah: 42, amps: 3.5 },
+    ],
+  },
+  {
+    id: 'climateline-auto',
+    label: 'ClimateLine Air 管路，加湿器（@ Auto）',
+    rows: [
+      { cm: 6, ah: 38, amps: 3.12 },
+      { cm: 8, ah: 43, amps: 3.55 },
+      { cm: 10, ah: 46, amps: 3.77 },
+      { cm: 12, ah: 49, amps: 4.02 },
+      { cm: 16, ah: 51, amps: 4.21 },
+      { cm: 20, ah: 53, amps: 4.35 },
+    ],
+  },
+  {
+    id: 'climateline-h8',
+    label: 'ClimateLine Air 管路（@ 30°C），加湿器（@ 8）',
+    rows: [
+      { cm: 6, ah: 57, amps: 4.71 },
+      { cm: 8, ah: 58, amps: 4.77 },
+      { cm: 10, ah: 60, amps: 4.92 },
+      { cm: 12, ah: 62, amps: 5.12 },
+      { cm: 16, ah: 65, amps: 5.37 },
+      { cm: 20, ah: 68, amps: 5.61 },
+    ],
+  },
+];
+
+const airmini: PressureRow[] = [
+  { cm: 6, ah: 4, amps: 0.37 },
+  { cm: 8, ah: 5, amps: 0.4 },
+  { cm: 10, ah: 5, amps: 0.45 },
+  { cm: 12, ah: 6, amps: 0.5 },
+  { cm: 16, ah: 8, amps: 0.63 },
+  { cm: 20, ah: 9, amps: 0.76 },
+];
+
+const rowAt = (id: string, cm: number) => {
+  const setup = airsense10.find((item) => item.id === id);
+  const row = setup?.rows.find((item) => item.cm === cm);
+  if (!setup || !row) throw new Error(`Missing AirSense 10 row ${id} @ ${cm}`);
+  return { ...setup, ...row };
+};
+
+const dcNight = (amps: number, usableAh: number) => {
+  const perNightAh = amps * NIGHT_H;
+  const fullNights = Math.floor(usableAh / perNightAh + 1e-9);
+  const leftAh = usableAh - fullNights * perNightAh;
+  return {
+    wattsAt12: n2(amps * 12),
+    perNightAh: n2(perNightAh),
+    perNightWh: n2(amps * 12 * NIGHT_H),
+    nights: n2(usableAh / perNightAh),
+    hours: n2(usableAh / amps),
+    fullNights,
+    leftAh: n2(leftAh),
+    extraHours: n2(leftAh / amps),
+  };
+};
+
+const tenCm = airsense10.map((setup) => {
+  const row = setup.rows.find((item) => item.cm === 10);
+  if (!row) throw new Error(`Missing 10 cm row for ${setup.id}`);
+  return {
+    ...setup,
+    ...row,
+    dc: dcNight(row.amps, LFP_USABLE_AH),
+    agm: dcNight(row.amps, AGM_USABLE_AH),
+    resmedNightsOn100Ah: n2(100 / row.ah),
+  };
+});
+
+const slim = rowAt('slimline', 10);
+const humid8 = rowAt('slimline-h8', 10);
+const climateHigh = rowAt('climateline-h8', 10);
+const slimLfp = dcNight(slim.amps, LFP_USABLE_AH);
+const highLfp = dcNight(climateHigh.amps, LFP_USABLE_AH);
+const highAgm = dcNight(climateHigh.amps, AGM_USABLE_AH);
+const slimLedger = [1, 2, 3].map((night) => ({
+  night,
+  left: n2(LFP_USABLE_AH - night * slim.amps * NIGHT_H),
+}));
+const highLedger = [1, 2].map((night) => ({
+  night,
+  left: n2(LFP_USABLE_AH - night * climateHigh.amps * NIGHT_H),
+}));
+
+const acBatteryTypicalW = AC_TYPICAL_W / INVERTER_ETA;
+const acBatteryPeakW = AC_PEAK_W / INVERTER_ETA;
+const lfpAcHours = (LFP_USABLE_WH * INVERTER_ETA) / AC_TYPICAL_W;
+const agmAcHours = (AGM_USABLE_WH * INVERTER_ETA) / AC_TYPICAL_W;
+const currentRatio = n2(climateHigh.amps / slim.amps);
+const humidifierRatio = n2(humid8.amps / slim.amps);
+
+const disclaimer =
+  '本页是基于 ResMed 已公布功率数据的电气续航估算。它不是医疗建议，不是治疗指导，也不是对任何设备、压力、加湿器设置、面罩或电池的临床背书。请勿为延长续航而更改处方压力、湿度水平或加热管路设置。在依赖任何表格之前，请对照制造商现行文件确认型号与供电附件，并遵循设备和电池的安装与充电说明。';
+
+const faqItems = [
+  {
+    question: '一块电池能为 CPAP 供电多久？',
+    answer: `对于走直流变换器路径的 ResMed AirSense 10，请使用公布的按压力与管路/加湿器行对应的 12 V 电流，再用可用安时除以该电流。在 10 cm H2O 时，SlimLine 管路且未印加湿器设置的一行为 ${slim.amps.toFixed(2)} A。一块 100 Ah LiFePO4 电池在 80% 放电深度下有 80 Ah 可用，即 ${slimLfp.fullNights} 个完整的 8 小时夜晚，外加 ${slimLfp.extraHours} 小时。同一压力下，ClimateLine Air 在 30°C、加湿器设置 8 时为 ${climateHigh.amps.toFixed(2)} A，在同样 80 Ah 上为 ${highLfp.fullNights} 个完整夜晚外加 ${highLfp.extraHours} 小时。这些小时数是在本页计算的。ResMed 公布的是电流和 8 小时电池规格，不是 100 Ah 续航。`,
+  },
+  {
+    question: 'AirSense 10 在 12 V 下消耗多少电流？',
+    answer: `ResMed 电池指南按压力、管路和加湿器，为 AirSense 10 CPAP、Elite、AutoSet 与 AutoSet for Her 一并列出 12 V 直流电流。在 10 cm H2O 时 SlimLine 行为 ${slim.amps.toFixed(2)} A（公布的 8 小时规格 ${slim.ah} Ah，含 50% 安全裕度）。SlimLine 配加湿器设置 8 为 ${humid8.amps.toFixed(2)} A（${humid8.ah} Ah）。ClimateLine Air 在 30°C、加湿器设置 8 为 ${climateHigh.amps.toFixed(2)} A（${climateHigh.ah} Ah）。指南写明：若你的压力不在表中，请使用下一档更高的已列压力。`,
+  },
+  {
+    question: '加湿器或 ClimateLine 会改变电池耗电吗？',
+    answer: `会。在 10 cm H2O 时，公布电流从 SlimLine 行的 ${slim.amps.toFixed(2)} A 升至加湿器设置 8 的 ${humid8.amps.toFixed(2)} A（${humidifierRatio} 倍），以及 ClimateLine Air 在 30°C、加湿器设置 8 的 ${climateHigh.amps.toFixed(2)} A（${currentRatio} 倍）。AirSense 10 用户指南的旅行部分写明：使用外接电池时，将 Humidity Level 设为 Off 可最大限度延长电池寿命。那是手册中的功率说明。本页并不要求你更改已为你处方的湿度设置。`,
+  },
+  {
+    question: '直流变换器路径与用逆变器驱动交流电源是同一条路径吗？',
+    answer: `不是。直流示例使用电池指南的 12 V 电流，该电流已适用于相应的 ResMed 直流-直流变换器，因此不再叠加逆变器效率。AirSense 10 用户指南将 90 W 交流电源列为典型 53 W（57 VA）和峰值 104 W（108 VA）。这两项数值未按加湿器、ClimateLine 或压力拆分。电池指南的逆变器步骤与逆变器安时表不含 Air10 系列。`,
+  },
+  {
+    question: '这张表能用于 AirSense 11 或 AirMini 吗？',
+    answer: 'AirSense 11 未出现在为本页获取的电池指南、Air10 直流/直流变换器用户指南或 AirSense 10 用户指南中，因此这里没有 AirSense 11 的电流或瓦数。AirMini 在同一电池指南中有自己的变换器表（AirMini 直流/直流变换器，零件号 38839），仅按治疗压力给出电流。该表不拆分加湿器或 ClimateLine。',
+  },
+  {
+    question: 'ResMed 公布的一夜电池规格是多大？',
+    answer: '电池指南为单独的深循环电池按一个 8 小时时段定规格，并声明每个 Ah 数值都包含 50% 安全裕度。它假定该次使用后会充电。其 FAQ 写明：若不能每天充电，请将表中 Ah 乘以两次充电之间的天数。该含裕度 Ah 与本页按放电深度计算的夜数是不同的量。不要先减 50%，再对同一 Ah 施加 80% 或 50% 放电深度。',
+  },
+];
+---
+
+<Layout
+  title="电池能为 CPAP 供电多久？ | 电池计算器"
+  description="按 ResMed 直流电流表估算 AirSense 10 在 12 V 家用电池上的续航，加湿器与 ClimateLine 与 53 W / 104 W 交流电源分开处理。"
+  canonical="https://batterycalculators.com/zh/learn/how-long-will-a-battery-run-a-cpap/"
+  schema="faqPage"
+  schemaName="电池能为 CPAP 供电多久？"
+  schemaDescription="基于已公布直流电流表与 90 W 交流电源额定值，估算 ResMed AirSense 10 在 12 V 家用电池上的电气续航。"
+  schemaUrl="https://batterycalculators.com/zh/learn/how-long-will-a-battery-run-a-cpap/"
+  faqItems={faqItems}
+  lang="zh"
+>
+  <div class="max-w-3xl mx-auto">
+    <div class="mb-12 border-b border-hairline pb-8">
+      <a href="/zh/learn/" class="text-label-uppercase text-xs text-muted hover:text-primary transition-colors mb-4 inline-block">← 返回指南</a>
+      <Breadcrumb items={[
+        { label: "学习中心", href: "/zh/learn/" },
+        { label: "电池能为 CPAP 供电多久？" }
+      ]} />
+      <span class="text-label-uppercase text-m-blue-light text-xs block mb-4">家庭备用</span>
+      <h1 class="text-display-md text-primary mb-6">电池能为 CPAP 供电多久？</h1>
+      <p class="text-body-md text-body font-light">
+        续航取决于机器实际消耗的电流。对 ResMed AirSense 10 而言，该电流按治疗压力、管路和加湿器以 12 V 直流公布。加热加湿与 ClimateLine 管路会把电流提到仅鼓风机那一行的数倍。家用电池能撑几个夜晚，则来自该电流、电池可用安时，以及——仅在交流路径上——逆变器效率。
+      </p>
+    </div>
+
+    <div class="flex flex-col gap-12">
+
+      <aside class="border border-hairline bg-surface-soft p-6">
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">非医疗建议</h2>
+        <p class="text-body-sm text-muted">{disclaimer}</p>
+      </aside>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">快速回答</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          在 ResMed 直流变换器路径、10 cm H<sub>2</sub>O 时，电池指南列出 SlimLine 管路为 <strong class="text-primary">{slim.amps.toFixed(2)} A</strong>，ClimateLine Air 在 30°C、加湿器设置 8 为 <strong class="text-primary">{climateHigh.amps.toFixed(2)} A</strong>。后者是前者电流的 {currentRatio} 倍。一块 100 Ah LiFePO4 电池在 80% 放电深度下（可用 80 Ah，12.8 V 时为 1,024 Wh）在低电流行可覆盖 <strong class="text-primary">{slimLfp.fullNights} 个完整 8 小时夜晚外加 {slimLfp.extraHours} 小时</strong>，在高电流行可覆盖 <strong class="text-primary">{highLfp.fullNights} 个完整夜晚外加 {highLfp.extraHours} 小时</strong>。
+        </p>
+        <p class="text-body-md text-body font-light mb-4">
+          交流电源是另一条路径。AirSense 10 用户指南将 90 W 电源额定为 <strong class="text-primary">典型 53 W（57 VA）</strong> 与 <strong class="text-primary">峰值 104 W（108 VA）</strong>，未按加湿器或压力拆分。采用来自<a href="/zh/learn/how-to-calculate-battery-runtime/" class="text-m-blue-light underline hover:text-primary">续航计算方法</a>的 90% 逆变器效率时，同样的 1,024 Wh 按典型 53 W 可运行 {n2(lfpAcHours)} 小时（{n2(lfpAcHours / NIGHT_H)} 个 8 小时夜晚）。104 W 峰值是电源的峰值，不是整夜平均功率。
+        </p>
+        <div class="bg-surface-soft border border-hairline overflow-x-auto">
+          <table class="w-full text-left text-body-sm min-w-[40rem]">
+            <thead>
+              <tr class="border-b border-hairline bg-surface-card">
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">AirSense 10 在 10 cm H<sub>2</sub>O</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">12 V 电流</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">ResMed 8 小时 Ah</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">100 Ah LFP，80% DoD</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">100 Ah 铅酸，50% DoD</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-hairline">
+              {tenCm.map((row) => (
+                <tr>
+                  <td class="p-4 text-muted">{row.label}</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.amps.toFixed(2)} A</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.ah} Ah</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.dc.fullNights} 夜 + {row.dc.extraHours} h</td>
+                  <td class="p-4 font-mono text-primary whitespace-nowrap">{row.agm.fullNights} 夜 + {row.agm.extraHours} h</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-caption text-muted mt-2">
+          电流与 8 小时 Ah 列抄自 ResMed Battery Guide 198103/7（2018-08），Converter Battery Tables，Air10 系列。Ah 列已包含 ResMed 的 50% 安全裕度。夜数仅用安时：可用 Ah ÷（电流 × 8）。不会第二次再套用该 50% 裕度。指南中四个 AirSense 10 型号名称共用每一行。
+        </p>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">两条电气路径</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          ResMed 电池指南建议在直流-交流逆变器之前使用直流-直流变换器，并分别印刷两类说明。变换器部分覆盖 AirMini、AirSolutions 10、S9 与 Stellar。逆变器部分覆盖 S9、VPAP III、AutoSet CS2、VPAP Adapt 与 Stellar。AirSense 10 在变换器表中。它不在逆变器表中。
+        </p>
+        <div class="flex flex-col gap-6">
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">直流路径：ResMed 直流-直流变换器</h3>
+            <p class="text-body-sm text-muted">
+              电池指南中命名的 Air10 变换器零件号为 37297。电流列是该变换器在电路中时 12 V 直流的消耗，因此这条路径上的夜数计算是安时进、安时出。表电压下的瓦数是电流 × 12 V，仅用于与交流电源比较。逆变器效率不属于这条路径。
+            </p>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">交流路径：90 W 电源与逆变器</h3>
+            <p class="text-body-sm text-muted">
+              AirSense 10 用户指南列出一台 90 W 电源：交流输入 100–240 V、50–60 Hz、1.0–1.5 A、II 类（以及 115 V、400 Hz、1.5 A、II 类，标称为机上使用），直流输出 24 V、3.75 A，典型功耗 53 W（57 VA），峰值功耗 104 W（108 VA）。24 V × 3.75 A = 90 W，即该电源的额定直流输出。指南公布的整夜数字是典型 53 W。峰值 104 W 是逆变器必须能够提供的功率，不是典型瓦数的替代值。
+            </p>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">变换器铭牌，型号 370003</h3>
+            <p class="text-body-sm text-muted">
+              Air10 DC/DC Converter 90W 用户指南的型号为 370003，适用于 AirSense 10、AirCurve 10 与 Lumis。其英文规格列出输入 12 V / 24 V、13 A / 6.5 A，输出 24 V、3.75 A，典型功耗 51 W，峰值功耗 106 W。电池指南中 Air10 变换器的零件号是 37297。这两份文件均已获取，且均未写明 370003 与 37297 是同一零件。夜数示例使用电池指南的电流表。51 W 与 106 W 额定值仅是型号 370003 的铭牌。电池指南表中 AirSense 10 最高电流为 5.61 A，低于型号 370003 印出的 13 A、12 V 输入额定。
+            </p>
+          </CalculatorCard>
+        </div>
+        <p class="text-body-sm text-muted mt-4">
+          变换器指南写明：接上 HumidAir 加湿器的 Air10 或 Lumis 设备，功耗远高于设备本身。电池指南各行就是该说法背后的数字。AirSense 10 旅行部分写明：使用外接电池时应将 Humidity Level 设为 Off，以最大限度延长电池寿命。
+        </p>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">AirSense 10 在 12 V 直流下的电流</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          每个区块是变换器表中的一个产品单元。指南将 AirSense 10 CPAP、AirSense 10 Elite、AirSense 10 AutoSet 与 AirSense 10 AutoSet for Her 归在同一组电流上。若某区块未提及加湿器，则该区块未印加湿器设置。ClimateLine 与加湿器设置按标注原样抄录，包括指南自身对 “ClimateLineAir” 与 “ClimateLine Air” 的间距写法。
+        </p>
+        <div class="bg-surface-soft border border-hairline overflow-x-auto">
+          <table class="w-full text-left text-body-sm min-w-[36rem]">
+            <thead>
+              <tr class="border-b border-hairline bg-surface-card">
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">配置</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">压力（cm H<sub>2</sub>O）</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">8 小时规格（Ah）</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">电流 @ 12 V 直流（A）</th>
+              </tr>
+            </thead>
+            <tbody>
+              {airsense10.map((setup) => (
+                setup.rows.map((row) => (
+                  <tr class="border-t border-hairline">
+                    <td class="p-4 text-muted">{setup.label}</td>
+                    <td class="p-4 font-mono text-primary">{row.cm}</td>
+                    <td class="p-4 font-mono text-primary">{row.ah}</td>
+                    <td class="p-4 font-mono text-primary">{row.amps.toFixed(2)}</td>
+                  </tr>
+                ))
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-caption text-muted mt-2">
+          来源：ResMed Battery Guide 198103/7 2018-08，涵盖 Air10 变换器表的页面。电池规格按 8 小时使用并含 50% 安全裕度。若你的压力介于所列数值之间，指南要求使用下一档更高的已列压力。该 Air10 表未公布面罩漏气、呼吸频率或海拔。Standard 管路与 ClimateLineAir Oxy 不是本表中的行。
+        </p>
+      </section>
+
+      <FormulaBox title="先算可用能量，再用公布电流">
+        <p>
+          通用续航方法——容量、标称电压、放电深度与效率——已写在<a href="/zh/learn/how-to-calculate-battery-runtime/" class="text-m-blue-light underline hover:text-primary">如何计算电池续航时间</a>。交流路径使用的 100 Ah 瓦时数字与<a href="/zh/learn/how-long-will-a-100ah-battery-last/" class="text-m-blue-light underline hover:text-primary">100Ah 电池能用多久？</a>相同：LiFePO4 为 100 Ah × 12.8 V × 0.80 = 1,024 Wh，AGM 铅酸为 100 Ah × 12.8 V × 0.50 = 640 Wh。
+        </p>
+        <div class="bg-surface-soft p-4 font-mono text-primary border border-hairline my-2">
+          直流夜数 = (电池 Ah × DoD) / (表中电流 A × 8 h)
+        </div>
+        <div class="bg-surface-soft p-4 font-mono text-primary border border-hairline my-2">
+          交流小时 = (电池 Ah × 标称 V × DoD × 逆变器效率) / 53 W
+        </div>
+        <p>
+          在直流路径上，表中电流已是 12 V 电池电流，因此夜数保持用安时计算。若用 12.8 V 瓦时去除以（电流 × 12 V），会把电芯标称电压与表的 12 V 测试点混在一起，本页不做这种混用。逆变器效率仅用于交流路径。ResMed 的 50% 安全裕度留在已公布的 Ah 列内，不会再乘一次。未做温度降额，因为本表未公布温度降额；需要时请参见续航指南中的低温容量说明。
+        </p>
+      </FormulaBox>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-6">计算例题 1：直流路径，无加湿器行</h2>
+        <CalculatorCard>
+          <div class="flex flex-col gap-4 text-body-sm text-muted">
+            <p><strong>场景：</strong>一块 100 Ah 12 V 家用电池，AirSense 10，SlimLine 管路，10 cm H<sub>2</sub>O，ResMed 直流变换器。电池指南在此行未印刷加湿器设置。夜晚按 8 小时计，与指南的使用时段一致。</p>
+            <p><strong>公布输入：</strong></p>
+            <ul class="list-disc pl-6 flex flex-col gap-1">
+              <li>12 V 直流电流：{slim.amps.toFixed(2)} A</li>
+              <li>公布的 8 小时电池规格（含 50% 裕度）：{slim.ah} Ah</li>
+              <li>LiFePO4 可用电量：100 Ah × 0.80 = {LFP_USABLE_AH} Ah（12.8 V 时为 {LFP_USABLE_WH.toFixed(0)} Wh）</li>
+            </ul>
+            <p><strong>步骤 1：</strong>一个 8 小时夜晚取走的电量：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {slim.amps.toFixed(2)} A × 8 h = {slimLfp.perNightAh} Ah（{slimLfp.wattsAt12} W × 8 h = {slimLfp.perNightWh} Wh @ 12 V）
+            </div>
+            <p><strong>步骤 2：</strong>从 80 Ah 起，每夜后剩余可用安时：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {slimLedger.map((item) => `第 ${item.night} 夜：剩余 ${item.left} Ah`).join(' · ')}
+            </div>
+            <p><strong>步骤 3：</strong>完整夜晚，再算余量：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              80 Ah / {slimLfp.perNightAh} Ah = {slimLfp.nights} 夜 → {slimLfp.fullNights} 个完整夜晚，再加 {slimLfp.extraHours} h
+            </div>
+            <p class="pt-2 border-t border-hairline"><strong>结果：</strong>该 100 Ah LiFePO4 电池在此行可运行 {slimLfp.fullNights} 夜又 {slimLfp.extraHours} 小时。ResMed 自己的多日方法不同：用标称安时除以含裕度的公布规格，100 / {slim.ah} = {n2(100 / slim.ah)} 夜，且不要再套用 80% 放电深度。一块 100 Ah 铅酸电池在 50% 放电深度下有 50 Ah 可用，在同一电流上为 {dcNight(slim.amps, AGM_USABLE_AH).fullNights} 个完整夜晚又 {dcNight(slim.amps, AGM_USABLE_AH).extraHours} 小时。</p>
+          </div>
+        </CalculatorCard>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-6">计算例题 2：直流路径，ClimateLine 与加湿器设置 8</h2>
+        <CalculatorCard>
+          <div class="flex flex-col gap-4 text-body-sm text-muted">
+            <p><strong>场景：</strong>同一块 100 Ah 家用电池、同一 10 cm H<sub>2</sub>O，行标签为 ClimateLine Air 管路、30°C、加湿器设置 8。</p>
+            <p><strong>公布输入：</strong></p>
+            <ul class="list-disc pl-6 flex flex-col gap-1">
+              <li>12 V 直流电流：{climateHigh.amps.toFixed(2)} A（为本压力下 SlimLine 行的 {currentRatio} 倍）</li>
+              <li>公布的 8 小时电池规格（含 50% 裕度）：{climateHigh.ah} Ah</li>
+              <li>表中 12 V 功率：{highLfp.wattsAt12} W</li>
+            </ul>
+            <p><strong>步骤 1：</strong>一个 8 小时夜晚：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {climateHigh.amps.toFixed(2)} A × 8 h = {highLfp.perNightAh} Ah（{highLfp.perNightWh} Wh @ 12 V）
+            </div>
+            <p><strong>步骤 2：</strong>LiFePO4 余额，从可用 80 Ah 起：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {highLedger.map((item) => `第 ${item.night} 夜后：${item.left} Ah`).join(' · ')}
+            </div>
+            <p><strong>步骤 3：</strong>第三夜：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              剩余 {highLfp.leftAh} Ah / {climateHigh.amps.toFixed(2)} A = {highLfp.extraHours} h，因此第 3 夜无法跑完
+            </div>
+            <p><strong>铅酸 50% DoD、可用 50 Ah：</strong></p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              第 1 夜后剩余 {n2(AGM_USABLE_AH - climateHigh.amps * NIGHT_H)} Ah · 第 2 夜可跑 {highAgm.extraHours} h
+            </div>
+            <p class="pt-2 border-t border-hairline"><strong>结果：</strong>加湿与加热管路——而不是邻近压力之间的差值——主导本表。在 SlimLine、加湿器设置 8 时，指南从 6 cm H<sub>2</sub>O 的 {rowAt('slimline-h8', 6).amps.toFixed(2)} A 到 20 cm H<sub>2</sub>O 的 {rowAt('slimline-h8', 20).amps.toFixed(2)} A。该压力台阶小于在 10 cm H<sub>2</sub>O 时从无标签 SlimLine 行的 {slim.amps.toFixed(2)} A 升到设置 8 的 {humid8.amps.toFixed(2)} A。ResMed 对此高电流行含裕度的规格为 {climateHigh.ah} Ah，100 / {climateHigh.ah} = {n2(100 / climateHigh.ah)} 个此类夜晚（按 100 Ah 标称）。</p>
+          </div>
+        </CalculatorCard>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-6">计算例题 3：可选逆变器与交流电源</h2>
+        <CalculatorCard>
+          <div class="flex flex-col gap-4 text-body-sm text-muted">
+            <p><strong>场景：</strong>AirSense 10 的 90 W 交流电源插入逆变器，逆变器由同一块 100 Ah 家用电池供电。电池指南的逆变器表中没有 AirSense 10 行，因此本例从用户指南的电源额定值与续航指南的效率项出发。</p>
+            <p><strong>公布输入，外加一项声明的效率：</strong></p>
+            <ul class="list-disc pl-6 flex flex-col gap-1">
+              <li>典型功耗：{AC_TYPICAL_W} W（57 VA）</li>
+              <li>峰值功耗：{AC_PEAK_W} W（108 VA）</li>
+              <li>本例逆变器效率：90%，取自续航指南的计算例题。它不是 ResMed 的测量值。</li>
+              <li>LiFePO4 可用能量：{LFP_USABLE_WH.toFixed(0)} Wh。铅酸可用能量：{AGM_USABLE_WH.toFixed(0)} Wh。</li>
+            </ul>
+            <p><strong>步骤 1：</strong>按典型交流瓦数折算到电池侧功率：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {AC_TYPICAL_W} W / 0.90 = 电池侧 {n2(acBatteryTypicalW)} W
+            </div>
+            <p><strong>步骤 2：</strong>按典型 53 W 的 LiFePO4 续航：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {LFP_USABLE_WH.toFixed(0)} Wh × 0.90 / {AC_TYPICAL_W} W = {n2(lfpAcHours)} h（{n2(lfpAcHours / NIGHT_H)} 个 8 h 夜晚）
+            </div>
+            <p><strong>步骤 3：</strong>同一 53 W 下的铅酸续航：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {AGM_USABLE_WH.toFixed(0)} Wh × 0.90 / {AC_TYPICAL_W} W = {n2(agmAcHours)} h（{n2(agmAcHours / NIGHT_H)} 个 8 h 夜晚）
+            </div>
+            <p><strong>步骤 4：</strong>峰值，作为逆变器必须覆盖的电源额定：</p>
+            <div class="font-mono text-primary pl-4 border-l-2 border-m-blue-light">
+              {AC_PEAK_W} W / 0.90 = 电源处于公布峰值时电池侧 {n2(acBatteryPeakW)} W
+            </div>
+            <p class="pt-2 border-t border-hairline"><strong>结果：</strong>在典型 53 W、逆变器效率 90% 时，100 Ah LiFePO4 电池可运行 {n2(lfpAcHours)} 小时，100 Ah 铅酸示例可运行 {n2(agmAcHours)} 小时。本页不会把 104 W 换成一夜时长。用户指南并未写明机器整夜停在峰值，也未为任一瓦数公布加湿器拆分。电池指南的 300 W 连续 / 500 W 峰值纯正弦建议，是针对其逆变器部分所列产品声明的。Air10 不在该列表中，因此此处不套用。若需要不同效率或自定安全裕度，请在<a href="/zh/cpap-battery-backup-calculator/" class="text-m-blue-light underline hover:text-primary">CPAP 电池备用计算器</a>中输入 53 W，或将直流表中的电流按 12 V 换算后输入。在直流路径上，请将该计算器的逆变器效率留在 100%，因为表中电流已是电池电流。</p>
+          </div>
+        </CalculatorCard>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">这些文件未包含的内容</h2>
+        <div class="flex flex-col gap-4 text-body-md text-body font-light">
+          <p>AirSense 11 不在这三份 PDF 中的任何一份里。本页没有 AirSense 11 的安培、瓦数或续航。</p>
+          <p>电池指南的逆变器电池表没有 AirSense 10 或其他 Air10 行。没有可抄用的官方逆变器安时规格。</p>
+          <p>53 W 与 104 W 电源额定值是单一数字。它们并未按加湿器开/关各公布一次。</p>
+          <p>型号 370003 的典型 51 W 与峰值 106 W 不会替代压力表；电池指南中的零件号 37297 也不被当作型号 370003。</p>
+          <p>Air10 表未列出 Standard 管路或 ClimateLineAir Oxy。这些电流不在此估算。</p>
+          <p>ResMed 将深循环电池描述为可出现 80% 或更高的放电，并写明船用电池一般不应放电超过 60%。已解列使用本站 100 Ah 指南中的 80% LiFePO4 与 50% 铅酸限制。船用电池自身的限制应代入同一安时除法，并使用电池制造商的放电深度。</p>
+        </div>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">AirMini，来自同一电池指南</h2>
+        <p class="text-body-md text-body font-light mb-4">
+          变换器表包含使用自有直流/直流变换器（零件号 38839）的 AirMini。产品单元在每个治疗压力下均为 “AirMini”。未印刷加湿器或 ClimateLine 拆分，本页也不添加。上文已解夜数仍基于 AirSense 10 表。
+        </p>
+        <div class="bg-surface-soft border border-hairline overflow-x-auto">
+          <table class="w-full text-left text-body-sm">
+            <thead>
+              <tr class="border-b border-hairline bg-surface-card">
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">治疗压力（cm H<sub>2</sub>O）</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">8 小时规格（Ah）</th>
+                <th class="p-4 text-label-uppercase text-primary text-xs tracking-wider">电流 @ 12 V 直流（A）</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-hairline">
+              {airmini.map((row) => (
+                <tr>
+                  <td class="p-4 font-mono text-primary">{row.cm}</td>
+                  <td class="p-4 font-mono text-primary">{row.ah}</td>
+                  <td class="p-4 font-mono text-primary">{row.amps.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="text-caption text-muted mt-2">来源：同一电池指南，AirMini 变换器表。8 小时 Ah 列包含指南的 50% 安全裕度。</p>
+      </section>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">来源</h2>
+        <ul class="list-disc pl-6 flex flex-col gap-3 text-body-sm text-muted">
+          <li>
+            <a href="https://document.resmed.com/en-us/documents/articles/198103_battery-guide_glo_eng.pdf" class="text-m-blue-light underline hover:text-primary">ResMed Battery Guide</a>，文件 198103/7，2018-08。独立深循环电池。AirSense 10 与 AirMini 的电流和 8 小时 Ah 取自 Converter Battery Tables。指南还声明了 8 小时假定、50% 裕度、每日充电假定、“将 Ah 乘以天数” FAQ、深循环与船用放电描述、变换器零件号 37297（Air10）与 38839（AirMini），以及逆变器部分覆盖的产品。
+          </li>
+          <li>
+            <a href="https://document.resmed.com/documents/products/accessory/air-10-s9-90w-dc-converter/user-guide/air10-s9-dc-converter-90w_user-guide_glo_mul.pdf" class="text-m-blue-light underline hover:text-primary">Air10 DC/DC Converter 90W User Guide</a>，型号 370003。输入 12 V/24 V、13/6.5 A，输出 24 V、3.75 A，典型功耗 51 W，峰值功耗 106 W，以及 HumidAir 功耗远高于设备本身的说明。
+          </li>
+          <li>
+            <a href="https://document.resmed.com/en-us/documents/products/machine/airsense-series/user-guide/airsense-10-device-with-humidifier_user-guide_amer_eng.pdf" class="text-m-blue-light underline hover:text-primary">AirSense 10 user guide</a>（AutoSet、AutoSet for Her、Elite 与 CPAP，含加湿器）。90 W 电源典型 53 W（57 VA）与峰值 104 W（108 VA），直流输出 24 V、3.75 A，以及外接电池时将 Humidity Level 设为 Off 的旅行说明。
+          </li>
+        </ul>
+      </section>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <CalculatorCard class="border-m-blue-light">
+          <h3 class="text-label-uppercase text-primary text-xs mb-3">用你自己的瓦数计算</h3>
+          <p class="text-body-sm text-muted mb-4">
+            CPAP 计算器使用你输入的瓦数。对走直流路径的 AirSense 10，请用表中电流 × 12 V，且不要再次加入逆变器损耗。对交流路径，从典型 53 W 与你的逆变器效率开始。
+          </p>
+          <a href="/zh/cpap-battery-backup-calculator/" class="btn-primary text-xs py-3 px-6 inline-block">打开 CPAP 电池计算器</a>
+        </CalculatorCard>
+        <CalculatorCard class="border-m-blue-light">
+          <h3 class="text-label-uppercase text-primary text-xs mb-3">100 Ah 可用能量</h3>
+          <p class="text-body-sm text-muted mb-4">
+            100 Ah 电池的化学体系、电压与放电深度已在 100 Ah 指南中展开。本页使用那些瓦时，不重建该图表。
+          </p>
+          <a href="/zh/learn/how-long-will-a-100ah-battery-last/" class="btn-primary-outline text-xs py-3 px-6 inline-block">打开 100 Ah 指南</a>
+        </CalculatorCard>
+      </div>
+
+      <section>
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">相关指南与工具</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">停电电池指南</h3>
+            <p class="text-body-sm text-muted mb-3">停电时的关键负载分流。CPAP 在该指南中被列为优先负载。AirSense 10 电流在本页。</p>
+            <a href="/learn/power-outage-battery-guide/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">阅读指南 →</a>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">如何计算电池续航时间</h3>
+            <p class="text-body-sm text-muted mb-3">可用瓦时、放电深度，以及交流示例中使用的效率项。</p>
+            <a href="/zh/learn/how-to-calculate-battery-runtime/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">阅读指南 →</a>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">续航计算器</h3>
+            <p class="text-body-sm text-muted mb-3">输入安时、电压、负载瓦数、放电深度与效率，适用于 100 Ah 示例以外的电池。</p>
+            <a href="/zh/tools/runtime-calculator/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">打开计算器 →</a>
+          </CalculatorCard>
+          <CalculatorCard>
+            <h3 class="text-primary font-bold mb-2">能量转换计算器</h3>
+            <p class="text-body-sm text-muted mb-3">在定容前，将表中 12 V 电流在安培、安时与瓦时之间转换。</p>
+            <a href="/zh/tools/energy-conversion-calculator/" class="text-label-uppercase text-m-blue-light text-xs hover:text-primary transition-colors">打开计算器 →</a>
+          </CalculatorCard>
+        </div>
+      </section>
+
+      <aside class="border border-hairline bg-surface-soft p-6">
+        <h2 class="text-title-lg text-primary uppercase tracking-wider mb-4">工程免责声明</h2>
+        <p class="text-body-sm text-muted">{disclaimer} 本页家用电池夜数是由所引电流与瓦数，加上放电深度，以及仅在交流路径上的 90% 效率示例，经算术得出。它们不是 ResMed 的续航声明，也不是对某一夜电量的保证。</p>
+      </aside>
+
+      <FAQSection items={faqItems} />
+    </div>
+  </div>
+</Layout>
