@@ -30,7 +30,11 @@ function decode(text) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+    .replace(/&#x27;/gi, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCharCode(parseInt(code, 16)));
 }
 
 function pageUrl(file) {
@@ -48,16 +52,27 @@ function localeFor(url) {
   return 'en';
 }
 
+function attrValue(tag, name) {
+  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+  if (!match) return '';
+  return decode(match[1] ?? match[2] ?? '');
+}
+
 function extractTitle(html) {
   const match = html.match(/<title>([\s\S]*?)<\/title>/i);
   return match ? decode(match[1].replace(/\s+/g, ' ').trim()) : '';
 }
 
+function extractMeta(html, predicate) {
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    if (predicate(tag)) return attrValue(tag, 'content').trim();
+  }
+  return '';
+}
+
 function extractDescription(html) {
-  const match =
-    html.match(/<meta\s+name=["']description["']\s+content=["']([\s\S]*?)["']/i) ||
-    html.match(/<meta\s+content=["']([\s\S]*?)["']\s+name=["']description["']/i);
-  return match ? decode(match[1].trim()) : '';
+  return extractMeta(html, (tag) => attrValue(tag, 'name').toLowerCase() === 'description');
 }
 
 function extractHeadings(html) {
