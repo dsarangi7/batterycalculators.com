@@ -82,7 +82,7 @@ test('committed dates match content history and skip non-content commits', () =>
   const chartHead = new Date(
     execFileSync('git', ['log', '-1', '--format=%cI', '--', 'src/pages/learn/lifepo4-soc-chart.astro'], { encoding: 'utf8' }).trim(),
   ).toISOString();
-  assert.equal(chartHead, '2026-09-07T03:53:04.000Z');
+  assert.equal(chartHead, '2026-12-29T09:27:53.000Z');
   assert.notEqual(chart.modified, chartHead);
   assert.ok(Date.parse(chart.modified) < Date.parse(chartHead));
 
