@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'dist/client');
+const LAYOUT_DEFAULT_DESCRIPTION =
+  'Free online calculators for battery system sizing, runtime, C-rate, DC cable loss, voltage drop, BESS ROI, and state of health estimation.';
 
 function walkHtml(dir, files = []) {
   for (const name of readdirSync(dir)) {
@@ -103,6 +105,13 @@ export function auditBuiltPages(distDir = DIST) {
 
     if (!title) issues.push({ url, rule: 'missing-title', detail: 'Page has no <title>' });
     if (!description) issues.push({ url, rule: 'missing-description', detail: 'Page has no meta description' });
+    if (description === LAYOUT_DEFAULT_DESCRIPTION) {
+      issues.push({
+        url,
+        rule: 'default-description',
+        detail: 'Page fell back to the Layout default meta description',
+      });
+    }
 
     if ((locale === 'en' || locale === 'pt') && title.length > 60) {
       issues.push({
