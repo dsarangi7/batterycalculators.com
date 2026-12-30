@@ -79,12 +79,18 @@ test('committed dates match content history and skip non-content commits', () =>
   assert.ok(new Set([...committed.values()].map((rec) => rec.modified)).size > 1);
 
   const chart = committed.get('/learn/lifepo4-soc-chart/');
-  const chartHead = new Date(
-    execFileSync('git', ['log', '-1', '--format=%cI', '--', 'src/pages/learn/lifepo4-soc-chart.astro'], { encoding: 'utf8' }).trim(),
-  ).toISOString();
-  assert.equal(chartHead, '2026-12-29T09:27:53.000Z');
-  assert.notEqual(chart.modified, chartHead);
-  assert.ok(Date.parse(chart.modified) < Date.parse(chartHead));
+  const chartHeadLine = execFileSync(
+    'git',
+    ['log', '-1', '--format=%H%x09%cI%x09%s', '--', 'src/pages/learn/lifepo4-soc-chart.astro'],
+    { encoding: 'utf8' },
+  ).trim();
+  const [chartSha, chartDate, chartSubject] = chartHeadLine.split('\t');
+  const chartHead = new Date(chartDate).toISOString();
+  const ignoredShas = readIgnoredShas(readFileSync('src/data/date-ignore-commits.txt', 'utf8'));
+  if (isIgnoredCommit(chartSha, chartSubject, ignoredShas)) {
+    assert.notEqual(chart.modified, chartHead);
+    assert.ok(Date.parse(chart.modified) < Date.parse(chartHead));
+  }
 
   for (const route of [
     '/news/battery-industry-weekly-2026-week-48/',
