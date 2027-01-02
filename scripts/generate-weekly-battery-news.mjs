@@ -421,8 +421,12 @@ function generateArticlePage(data) {
   const dateLabel = `${dateRange.start.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} – ${dateRange.end.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`;
   const shortDateLabel = `${dateRange.start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${dateRange.end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   const title = `Battery Industry Weekly — ${weekLabel}, ${year}`;
-  const metaTitle = `Battery Industry Weekly — ${weekLabel}, ${year} | Battery Calculators`;
-  const metaDescription = `This week in batteries: ${topStories.slice(0, 3).map(s => escapeJSX(s.title).toLowerCase()).join(', ')}.`;
+  const metaTitle = `Battery Industry Weekly — ${weekLabel}, ${year}`;
+  const storyBits = topStories.slice(0, 3).map((s) => escapeJSX(s.title).replace(/\s+/g, ' ').trim());
+  let metaDescription = `Battery Industry Weekly: ${storyBits.join(', ')}.`;
+  if (metaDescription.length > 155) {
+    metaDescription = `Battery Industry Weekly — ${weekLabel}, ${year}: key EV, storage, and policy stories.`;
+  }
   const canonical = `https://batterycalculators.com/news/battery-industry-weekly-${year}-week-${week}`;
 
   const readingTime = Math.max(10, Math.round(topStories.length * 2 + 4));
